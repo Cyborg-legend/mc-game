@@ -35,6 +35,9 @@ typedef struct BgRenderer {
     Dimension dimension;
     int draw_calls;
     int width, height;
+    /* Layout pixels the UI is drawn in; the whole framebuffer stretches them,
+     * so a smaller ui size is a zoomed-in interface. */
+    int ui_width, ui_height;
 } BgRenderer;
 
 /* UI batch: six floats per vertex (x, y, r, g, b, a). */
@@ -46,6 +49,10 @@ typedef struct BgUi {
 
 bool renderer_init(BgRenderer *renderer);
 void renderer_shutdown(BgRenderer *renderer);
+
+/* Repaints and re-uploads the atlas with the current texture pack, so a pack
+ * picked in the settings screen shows up without a restart. */
+void renderer_reload_atlas(BgRenderer *renderer);
 void renderer_set_environment(BgRenderer *renderer, Dimension dimension);
 
 /* Time of day, 0..1; tints sky, fog and ambient and moves the sun. */

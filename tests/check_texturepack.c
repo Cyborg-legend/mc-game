@@ -8,6 +8,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 static int g_failures;
 
 #define CHECK(condition, what)                                             \
@@ -310,6 +317,47 @@ int main(void) {
     const int without = texture_apply_pack(atlas, WIDTH, HEIGHT, TILE, names, 4, source,
                                            sizeof(source));
     CHECK(without == 0, "no pack in texturepacks/ means nothing is applied");
+
+    /* The settings screen lists texturepacks/*.zip, sorted, ignoring anything
+     * that is not an archive. */
+#ifdef _WIN32
+    _mkdir("texturepacks");
+#else
+    mkdir("texturepacks", 0755);
+#endif
+    CHECK(write_zip("texturepacks/bravo.zip", entries, 1), "wrote a second pack");
+    CHECK(write_zip("texturepacks/alpha.zip", entries, 1), "wrote a third pack");
+    FILE *notes = fopen("texturepacks/notes.txt", "wb");
+    if (notes) {
+        fputs("not a pack", notes);
+        fclose(notes);
+    }
+    static char listed[BG_TEXTURE_PACK_LIST_MAX][BG_TEXTURE_PACK_NAME_MAX];
+    const int packs = texture_pack_list(listed, BG_TEXTURE_PACK_LIST_MAX);
+    CHECK(packs == 2, "only .zip files are listed");
+    CHECK(packs == 2 && strcmp(listed[0], "alpha.zip") == 0 &&
+              strcmp(listed[1], "bravo.zip") == 0,
+          "the pack list is sorted by name");
+    CHECK(texture_pack_list(listed, 1) == 1, "the pack list honours its limit");
+
+    /* A listed pack can be pinned by path and painted straight away, which is
+     * what the settings picker does at runtime. */
+    texture_pack_select("texturepacks/alpha.zip");
+    memset(atlas, 0, sizeof(atlas));
+    const int picked = texture_apply_pack(atlas, WIDTH, HEIGHT, TILE, names, 4, source,
+                                          sizeof(source));
+    CHECK(picked == 1, "a pack chosen from the list is applied");
+    expect_pixel(atlas, WIDTH, TILE + 1, 1, 200, 30, 20, "stone from the chosen pack");
+    texture_pack_select(NULL);
+
+    remove("texturepacks/bravo.zip");
+    remove("texturepacks/alpha.zip");
+    remove("texturepacks/notes.txt");
+#ifdef _WIN32
+    _rmdir("texturepacks");
+#else
+    rmdir("texturepacks");
+#endif
 
     remove(path);
     if (g_failures) {

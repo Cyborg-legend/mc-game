@@ -34,4 +34,10 @@ int texture_apply_pack(unsigned char *rgba, int atlas_width, int atlas_height, i
  * automatic search. */
 void texture_pack_select(const char *path);
 
+/* Names the .zip files in texturepacks/, sorted, so a menu can offer them.
+ * Returns how many were written (at most max). */
+#define BG_TEXTURE_PACK_NAME_MAX 64
+#define BG_TEXTURE_PACK_LIST_MAX 32
+int texture_pack_list(char names[][BG_TEXTURE_PACK_NAME_MAX], int max);
+
 #endif /* BLOCKFORGE_C_TEXTURE_H */

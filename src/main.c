@@ -6,9 +6,12 @@
 #include "timestep.h"
 #include "interp.h"
 #include "framecap.h"
+#include "uiscale.h"
+#include "windowsize.h"
 #include "worldmeta.h"
 #include "gltrace.h"
 #include "chunkworker.h"
+#include "texture.h"
 
 #include <GLFW/glfw3.h>
 
@@ -113,7 +116,10 @@ typedef struct App {
     float mine_hint_timer;
     char toast[96];
     float toast_timer;
+    /* Layout pixels; the framebuffer stretches them, so scaling simply makes
+     * these smaller. frame_width/height keep the real pixel size. */
     int width, height;
+    int frame_width, frame_height;
     float time;
     /* Leftover time owed to the next fixed 60 Hz simulation step. */
     BgTimestep timestep;
@@ -134,6 +140,15 @@ typedef struct App {
     bool vsync;
     /* Slot in the frame cap table, used only while VSync is off. */
     int frame_cap;
+    /* Windowed size and interface scale, both slots into small tables. */
+    int window_slot;
+    int ui_scale_slot;
+    /* The chosen .zip pack, its neighbours for the settings stepper, and the
+     * index 0 = automatic slot of that list. */
+    char texture_pack[BG_TEXTURE_PACK_NAME_MAX];
+    char packs[BG_TEXTURE_PACK_LIST_MAX][BG_TEXTURE_PACK_NAME_MAX];
+    int pack_count;
+    int pack_choice;
     bool show_debug;
     float fps;
     float autosave_timer;
@@ -308,22 +323,40 @@ static void on_mouse_button(GLFWwindow *window, int button, int action, int mods
     g_app.input.mouse_held[button] = (action != GLFW_RELEASE);
 }
 
+/* Menus are laid out in layout pixels that the framebuffer stretches, so a
+ * resize or an interface-scale change only recomputes these two numbers. */
+static void app_layout(App *app, int frame_width, int frame_height) {
+    if (frame_width <= 0) {
+        frame_width = 1;
+    }
+    if (frame_height <= 0) {
+        frame_height = 1;
+    }
+    app->frame_width = frame_width;
+    app->frame_height = frame_height;
+    bg_uiscale_layout(frame_width, frame_height, app->ui_scale_slot, &app->width,
+                      &app->height);
+    app->renderer.ui_width = app->width;
+    app->renderer.ui_height = app->height;
+}
+
 static void on_cursor(GLFWwindow *window, double x, double y) {
     static double last_x = 0.0;
     static double last_y = 0.0;
     static bool initialised = false;
 
-    /* Menus are laid out in framebuffer pixels, so the cursor is scaled to
-     * match on displays where the window and the framebuffer differ. */
+    /* The cursor arrives in window pixels; the UI works in layout pixels, so
+     * undo the framebuffer stretch and the interface scale. */
     int window_w = 0;
     int window_h = 0;
     int frame_w = 0;
     int frame_h = 0;
+    const float ui_scale = bg_uiscale_value(g_app.ui_scale_slot);
     glfwGetWindowSize(window, &window_w, &window_h);
     glfwGetFramebufferSize(window, &frame_w, &frame_h);
     if (window_w > 0 && window_h > 0) {
-        g_app.mouse_x = (float)(x * (double)frame_w / (double)window_w);
-        g_app.mouse_y = (float)(y * (double)frame_h / (double)window_h);
+        g_app.mouse_x = (float)(x * (double)frame_w / (double)window_w) / ui_scale;
+        g_app.mouse_y = (float)(y * (double)frame_h / (double)window_h) / ui_scale;
     }
 
     if (!initialised) {
@@ -342,9 +375,8 @@ static void on_cursor(GLFWwindow *window, double x, double y) {
 
 static void on_framebuffer_size(GLFWwindow *window, int width, int height) {
     (void)window;
-    g_app.width = width;
-    g_app.height = height;
-    glViewport(0, 0, width > 0 ? width : 1, height > 0 ? height : 1);
+    app_layout(&g_app, width, height);
+    glViewport(0, 0, g_app.frame_width, g_app.frame_height);
 }
 
 /* --------------------------------------------------------------- helpers */
@@ -414,6 +446,14 @@ static void settings_defaults(App *app) {
     app->fullscreen = false;
     app->vsync = true;
     app->frame_cap = 3; /* 144 FPS when VSync is off */
+    app->window_slot = bg_windowsize_find(1280, 720);
+    if (app->window_slot < 0) {
+        app->window_slot = 0;
+    }
+    app->ui_scale_slot = bg_uiscale_default();
+    app->texture_pack[0] = '\0';
+    app->pack_choice = 0;
+    app->pack_count = 0;
     app->show_debug = false;
     app->settings_choice = 0;
 }
@@ -434,6 +474,15 @@ static void settings_load(App *app) {
             bindings_apply_setting(&app->bindings, token, (int)value);
             continue;
         }
+        char pack[BG_TEXTURE_PACK_NAME_MAX];
+        if (sscanf(line, "%31s %63s", key, pack) == 2 && strcmp(key, "texture_pack") == 0) {
+            if (strcmp(pack, "-") == 0) {
+                app->texture_pack[0] = '\0';
+            } else {
+                snprintf(app->texture_pack, sizeof(app->texture_pack), "%s", pack);
+            }
+            continue;
+        }
         if (sscanf(line, "%31s %f", key, &value) != 2) {
             continue;
         }
@@ -451,6 +500,10 @@ static void settings_load(App *app) {
             app->vsync = value != 0.0f;
         } else if (strcmp(key, "frame_cap") == 0) {
             app->frame_cap = bg_framecap_clamp((int)(value + 0.5f));
+        } else if (strcmp(key, "window_slot") == 0) {
+            app->window_slot = bg_windowsize_clamp((int)(value + 0.5f));
+        } else if (strcmp(key, "ui_scale") == 0) {
+            app->ui_scale_slot = bg_uiscale_clamp((int)(value + 0.5f));
         }
     }
     fclose(file);
@@ -463,10 +516,11 @@ static void settings_save(const App *app) {
     }
     fprintf(file,
             "sensitivity %.6f\nfov %.5f\nrender_dist %d\ninvert_y %d\nfullscreen %d\n"
-            "vsync %d\nframe_cap %d\n",
+            "vsync %d\nframe_cap %d\nwindow_slot %d\nui_scale %d\ntexture_pack %s\n",
             (double)app->sensitivity, (double)app->fov, app->render_dist,
             app->invert_y ? 1 : 0, app->fullscreen ? 1 : 0, app->vsync ? 1 : 0,
-            app->frame_cap);
+            app->frame_cap, app->window_slot, app->ui_scale_slot,
+            app->texture_pack[0] ? app->texture_pack : "-");
     bindings_write(&app->bindings, file);
     fclose(file);
 }
@@ -483,7 +537,40 @@ static void settings_apply_fullscreen(App *app, GLFWwindow *window) {
                                  mode->refreshRate);
         }
     } else {
-        glfwSetWindowMonitor(window, NULL, 80, 60, 1280, 720, GLFW_DONT_CARE);
+        glfwSetWindowMonitor(window, NULL, 80, 60, bg_windowsize_width(app->window_slot),
+                             bg_windowsize_height(app->window_slot), GLFW_DONT_CARE);
+    }
+}
+
+/* The .zip files the settings screen offers, and the pack currently pinned.
+ * Index 0 of the list is "automatic": the selected.txt / pack.zip search. */
+static void texture_packs_refresh(App *app) {
+    app->pack_count = texture_pack_list(app->packs, BG_TEXTURE_PACK_LIST_MAX);
+    app->pack_choice = 0;
+    if (app->texture_pack[0]) {
+        for (int i = 0; i < app->pack_count; ++i) {
+            if (strcmp(app->packs[i], app->texture_pack) == 0) {
+                app->pack_choice = i + 1;
+                break;
+            }
+        }
+    }
+}
+
+static void texture_pack_apply(App *app, bool reload) {
+    char path[128];
+    if (app->pack_choice <= 0 || app->pack_choice > app->pack_count) {
+        app->pack_choice = 0;
+        app->texture_pack[0] = '\0';
+        texture_pack_select(NULL);
+    } else {
+        snprintf(app->texture_pack, sizeof(app->texture_pack), "%s",
+                 app->packs[app->pack_choice - 1]);
+        snprintf(path, sizeof(path), "texturepacks/%s", app->texture_pack);
+        texture_pack_select(path);
+    }
+    if (reload) {
+        renderer_reload_atlas(&app->renderer);
     }
 }
 
@@ -669,7 +756,7 @@ static UiRect chest_player_slot_rect(const App *app, int index) {
     return r;
 }
 
-#define SETTINGS_VALUE_ROWS 7
+#define SETTINGS_VALUE_ROWS 10
 
 static int settings_row_count(void) {
     return SETTINGS_VALUE_ROWS + BG_ACTION_COUNT;
@@ -683,8 +770,8 @@ static float settings_row_pitch(const App *app) {
     if (pitch > 40.0f) {
         pitch = 40.0f;
     }
-    if (pitch < 26.0f) {
-        pitch = 26.0f;
+    if (pitch < 18.0f) {
+        pitch = 18.0f;
     }
     return pitch;
 }
@@ -708,6 +795,15 @@ static UiRect settings_step_rect(const App *app, int index, bool plus) {
     r.x = plus ? row.x + row.w - r.w - 10.0f : row.x + row.w - r.w * 2.0f - 28.0f;
     r.y = row.y + (row.h - r.h) * 0.5f;
     return r;
+}
+
+/* Opening the screen picks up any pack dropped into texturepacks/ while the
+ * game was running. */
+static void settings_open(App *app) {
+    texture_packs_refresh(app);
+    if (app->settings_choice >= settings_row_count()) {
+        app->settings_choice = 0;
+    }
 }
 
 /* --------------------------------------------------------------- worlds */
@@ -2316,17 +2412,25 @@ static void render_settings(App *app) {
     const float muted[4] = { 0.62f, 0.66f, 0.74f, 1.0f };
     draw_shadowed_centered(&ui, width * 0.5f, height * 0.13f, 4.0f, "SETTINGS", title);
 
-    char values[SETTINGS_VALUE_ROWS][32];
+    char values[SETTINGS_VALUE_ROWS][40];
     snprintf(values[0], sizeof(values[0]), "%.4f", (double)app->sensitivity);
     snprintf(values[1], sizeof(values[1]), "%d DEGREES", (int)(app->fov * 57.2958f + 0.5f));
     snprintf(values[2], sizeof(values[2]), "%d CHUNKS", app->render_dist);
-    snprintf(values[3], sizeof(values[3]), "%s", app->invert_y ? "ON" : "OFF");
-    snprintf(values[4], sizeof(values[4]), "%s", app->fullscreen ? "ON" : "OFF");
-    snprintf(values[5], sizeof(values[5]), "%s", app->vsync ? "ON" : "OFF");
-    snprintf(values[6], sizeof(values[6]), "%s", bg_framecap_label(app->frame_cap));
+    if (app->pack_choice > 0 && app->pack_choice <= app->pack_count) {
+        snprintf(values[3], sizeof(values[3]), "%.20s", app->packs[app->pack_choice - 1]);
+    } else {
+        snprintf(values[3], sizeof(values[3]), "AUTO");
+    }
+    snprintf(values[4], sizeof(values[4]), "%s", bg_windowsize_label(app->window_slot));
+    snprintf(values[5], sizeof(values[5]), "%s", bg_uiscale_label(app->ui_scale_slot));
+    snprintf(values[6], sizeof(values[6]), "%s", app->invert_y ? "ON" : "OFF");
+    snprintf(values[7], sizeof(values[7]), "%s", app->fullscreen ? "ON" : "OFF");
+    snprintf(values[8], sizeof(values[8]), "%s", app->vsync ? "ON" : "OFF");
+    snprintf(values[9], sizeof(values[9]), "%s", bg_framecap_label(app->frame_cap));
     const char *labels[SETTINGS_VALUE_ROWS] = {
-        "MOUSE SENSITIVITY", "FIELD OF VIEW", "RENDER DISTANCE", "INVERT LOOK", "FULLSCREEN",
-        "VSYNC", "FRAME CAP (WITHOUT VSYNC)"
+        "MOUSE SENSITIVITY", "FIELD OF VIEW", "RENDER DISTANCE", "TEXTURE PACK",
+        "WINDOW SIZE", "INTERFACE SCALE", "INVERT LOOK", "FULLSCREEN", "VSYNC",
+        "FRAME CAP (WITHOUT VSYNC)"
     };
 
     const int rows = settings_row_count();
@@ -3426,6 +3530,7 @@ static void handle_title_input(App *app, GLFWwindow *window) {
         } else if (app->menu_choice == 2) {
             app->settings_return = STATE_TITLE;
             app->settings_choice = 0;
+            settings_open(app);
             app->state = STATE_SETTINGS;
         } else {
             glfwSetWindowShouldClose(window, GLFW_TRUE);
@@ -3532,15 +3637,43 @@ static void handle_settings_input(App *app, GLFWwindow *window) {
         if (app->state == STATE_PLAYING) {
             stream_around_player(app);
         }
-    } else if (choice == 3 && (change != 0 || toggle)) {
+    } else if (choice == 3 && change != 0) {
+        /* Row 0 of the list is automatic, so the stepper cycles pack_count + 1
+         * entries and the atlas is repainted to match. */
+        const int slots = app->pack_count + 1;
+        app->pack_choice = ((app->pack_choice + change) % slots + slots) % slots;
+        texture_pack_apply(app, true);
+        if (app->pack_choice == 0) {
+            set_toast(app, "Texture packs: automatic search.");
+        } else {
+            char message[96];
+            snprintf(message, sizeof(message), "Texture pack: %s", app->texture_pack);
+            set_toast(app, message);
+        }
+    } else if (choice == 4 && change != 0) {
+        app->window_slot = bg_windowsize_next(app->window_slot, change);
+        if (!app->fullscreen) {
+            glfwSetWindowSize(window, bg_windowsize_width(app->window_slot),
+                              bg_windowsize_height(app->window_slot));
+        }
+        set_toast(app, bg_windowsize_label(app->window_slot));
+    } else if (choice == 5 && change != 0) {
+        app->ui_scale_slot = bg_uiscale_next(app->ui_scale_slot, change);
+        int frame_w = 0;
+        int frame_h = 0;
+        glfwGetFramebufferSize(window, &frame_w, &frame_h);
+        app_layout(app, frame_w, frame_h);
+        glViewport(0, 0, app->frame_width, app->frame_height);
+        set_toast(app, bg_uiscale_label(app->ui_scale_slot));
+    } else if (choice == 6 && (change != 0 || toggle)) {
         app->invert_y = !app->invert_y;
-    } else if (choice == 4 && (change != 0 || toggle)) {
+    } else if (choice == 7 && (change != 0 || toggle)) {
         app->fullscreen = !app->fullscreen;
         settings_apply_fullscreen(app, window);
-    } else if (choice == 5 && (change != 0 || toggle)) {
+    } else if (choice == 8 && (change != 0 || toggle)) {
         app->vsync = !app->vsync;
         glfwSwapInterval(app->vsync ? 1 : 0);
-    } else if (choice == 6 && (change != 0 || toggle)) {
+    } else if (choice == 9 && (change != 0 || toggle)) {
         app->frame_cap = bg_framecap_next(app->frame_cap);
     }
     settings_save(app);
@@ -3771,6 +3904,7 @@ static void handle_pause_input(App *app, GLFWwindow *window) {
     } else if (app->pause_choice == 2) {
         app->settings_return = STATE_PAUSED;
         app->settings_choice = 0;
+        settings_open(app);
         app->state = STATE_SETTINGS;
         set_cursor_captured(window, false);
     } else {
@@ -4312,7 +4446,9 @@ static void draw_world(App *app) {
     camera.yaw = app->player.yaw;
     camera.pitch = app->player.pitch;
     camera.fov = app->fov;
-    camera.aspect = app->height > 0 ? (float)app->width / (float)app->height : 16.0f / 9.0f;
+    camera.aspect = app->frame_height > 0
+                        ? (float)app->frame_width / (float)app->frame_height
+                        : 16.0f / 9.0f;
     camera.near_plane = 0.1f;
     camera.far_plane = 400.0f;
 
@@ -4360,8 +4496,12 @@ int main(void) {
     g_app.create_dimension = BG_UPPERWORLD;
     snprintf(g_app.name_text, sizeof(g_app.name_text), "My World");
     snprintf(g_app.seed_text, sizeof(g_app.seed_text), "1337");
-    g_app.width = 1280;
-    g_app.height = 720;
+    g_app.ui_scale_slot = bg_uiscale_default();
+    g_app.window_slot = bg_windowsize_find(1280, 720);
+    if (g_app.window_slot < 0) {
+        g_app.window_slot = 0;
+    }
+    app_layout(&g_app, 1280, 720);
     g_app.last_cx = 0x7FFFFFF;
     g_app.last_cz = 0x7FFFFFF;
 
@@ -4370,6 +4510,16 @@ int main(void) {
     player_init(&g_app.player);
     mobs_init(&g_app.mobs);
 
+    /* renderer_init paints the atlas, so the saved pack has to be pinned first.
+     * Settings also carry the window size and the interface scale. */
+    ensure_world_dir();
+    settings_load(&g_app);
+    texture_packs_refresh(&g_app);
+    texture_pack_apply(&g_app, false);
+
+    glfwSetWindowSize(window, bg_windowsize_width(g_app.window_slot),
+                      bg_windowsize_height(g_app.window_slot));
+
     if (!renderer_init(&g_app.renderer)) {
         fprintf(stderr, "Renderer initialisation failed\n");
         glfwDestroyWindow(window);
@@ -4377,8 +4527,10 @@ int main(void) {
         return 1;
     }
 
-    ensure_world_dir();
-    settings_load(&g_app);
+    int frame_w = 1280;
+    int frame_h = 720;
+    glfwGetFramebufferSize(window, &frame_w, &frame_h);
+    app_layout(&g_app, frame_w, frame_h);
 #ifdef BG_ASYNC_CHUNKS
     g_app.chunk_worker = chunkworker_create(generate_chunk_offthread, &g_app);
     if (!g_app.chunk_worker) {
@@ -4399,7 +4551,7 @@ int main(void) {
     glfwSetFramebufferSizeCallback(window, on_framebuffer_size);
     glfwSetWindowFocusCallback(window, on_focus);
 
-    glViewport(0, 0, g_app.width, g_app.height);
+    glViewport(0, 0, g_app.frame_width, g_app.frame_height);
 
     double previous = glfwGetTime();
     while (!glfwWindowShouldClose(window)) {

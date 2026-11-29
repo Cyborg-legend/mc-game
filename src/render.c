@@ -755,6 +755,20 @@ bool renderer_init(BgRenderer *renderer) {
     return true;
 }
 
+void renderer_reload_atlas(BgRenderer *renderer) {
+    if (!renderer) {
+        return;
+    }
+    const GLuint fresh = build_atlas();
+    if (!fresh) {
+        return;
+    }
+    if (renderer->atlas) {
+        glDeleteTextures(1, &renderer->atlas);
+    }
+    renderer->atlas = fresh;
+}
+
 void renderer_shutdown(BgRenderer *renderer) {
     renderer_clear_chunks(renderer);
     free(renderer->chunks);
@@ -1309,6 +1323,10 @@ void renderer_draw_ui(BgRenderer *renderer, const BgUi *ui) {
     int width = 1280;
     int height = 720;
     renderer_get_size(renderer, &width, &height);
+    if (renderer->ui_width > 0 && renderer->ui_height > 0) {
+        width = renderer->ui_width;
+        height = renderer->ui_height;
+    }
 
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
@@ -1656,6 +1674,10 @@ void renderer_draw_hud(BgRenderer *renderer, const BgPlayer *player) {
     int width = 1280;
     int height = 720;
     renderer_get_size(renderer, &width, &height);
+    if (renderer->ui_width > 0 && renderer->ui_height > 0) {
+        width = renderer->ui_width;
+        height = renderer->ui_height;
+    }
     const float w = (float)width;
     const float h = (float)height;
 

@@ -107,15 +107,33 @@ On Windows, GLFW and GLEW are linked statically, so `blockforge.exe` runs on
 its own with no DLLs beside it. Every push to `main` builds the exe and a
 `blockforge-windows.zip` in the GitHub Actions workflow.
 
+## Settings
+
+`SETTINGS` on the title or pause screen covers mouse sensitivity, field of view,
+render distance, texture pack, window size, interface scale, invert-look,
+fullscreen, VSync, the frame cap and one row per key binding.
+
+- **TEXTURE PACK** cycles the `.zip` files in `texturepacks/`; picking one
+  repaints the atlas immediately, so the new art shows without a restart.
+  `AUTO` goes back to the `selected.txt` / `pack.zip` search.
+- **WINDOW SIZE** cycles 1280x720, 1600x900, 1920x1080 and 2560x1440 and resizes
+  the window at once. Fullscreen uses the monitor's mode; the picked size comes
+  back when fullscreen is turned off.
+- **INTERFACE SCALE** (75%, 100%, 125%, 150%) changes how many layout pixels the
+  framebuffer is divided into, so menus, the HUD and the debug text grow or
+  shrink. World rendering keeps its own field of view.
+
 ## Texture packs
 
 The atlas is painted in code at startup, so the game needs no asset files. To
 replace that art, build a texture pack: an ordinary `.zip` with one image per
-tile. Put it in a `texturepacks/` folder beside the executable.
+tile. Put it in a `texturepacks/` folder beside the executable, then pick it in
+`SETTINGS` (see above).
 
-A pack is named `pack.zip` or `default.zip` to load automatically. To choose
-between several packs, list the file name in `texturepacks/selected.txt`, for
-example `stonework.zip`. (`textures/pack.zip` also works.)
+A pack is named `pack.zip` or `default.zip` to load automatically. The settings
+row lists every pack in the folder, so `selected.txt` is only needed to choose
+one without opening the game: list the file name in `texturepacks/selected.txt`,
+for example `stonework.zip`. (`textures/pack.zip` also works.)
 
 Inside the zip, an image is matched to a tile by its file name, at any folder
 depth, so all of these paint stone:
@@ -167,8 +185,9 @@ Worlds live in `worlds/` next to the executable:
   Upperworld, Underworld and Cinderhold saves for one world.
 - Each save keeps its previous generation as `<name>.sav.bak`. If the main file
   is ever damaged, the game loads the backup instead of refusing the world.
-- `worlds/settings.cfg` holds sensitivity, FOV, render distance, invert-look,
-  fullscreen, VSync, the frame cap and the key bindings.
+- `worlds/settings.cfg` holds sensitivity, FOV, render distance, the chosen
+  texture pack, window size, interface scale, invert-look, fullscreen, VSync,
+  the frame cap and the key bindings.
 - `worlds/last_crash.log` is written on a fatal signal. It names the build,
   realm, position, health, quest stage and world, and includes the OpenGL
   driver string plus the last few messages the driver sent.

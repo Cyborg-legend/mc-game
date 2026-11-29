@@ -231,6 +231,20 @@ if(BUILD_TESTING)
     bfc_check(check_texturepack)
     add_test(NAME texturepack COMMAND check_texturepack)
 
+    add_executable(check_windowsize
+        ${BFC_ROOT}/tests/check_windowsize.c
+        ${BFC_ROOT}/src/windowsize.c
+    )
+    bfc_check(check_windowsize)
+    add_test(NAME windowsize COMMAND check_windowsize)
+
+    add_executable(check_uiscale
+        ${BFC_ROOT}/tests/check_uiscale.c
+        ${BFC_ROOT}/src/uiscale.c
+    )
+    bfc_check(check_uiscale)
+    add_test(NAME uiscale COMMAND check_uiscale)
+
     add_executable(check_chunkqueue ${BFC_ROOT}/tests/check_chunkqueue.c)
     bfc_check(check_chunkqueue)
     target_link_libraries(check_chunkqueue PRIVATE blockforge_chunkqueue)

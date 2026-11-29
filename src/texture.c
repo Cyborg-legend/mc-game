@@ -4,6 +4,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dirent.h>
+#endif
+
 /* ------------------------------------------------------------------ inflate */
 
 /* A small DEFLATE reader, enough for the IDAT stream of an ordinary PNG. */
@@ -909,6 +915,75 @@ static bool read_first_line(const char *path, char *out, size_t size) {
     }
     fclose(file);
     return found;
+}
+
+/* True for a file name ending in .zip in any case. */
+static bool zip_name(const char *name) {
+    const size_t length = strlen(name);
+    if (length < 5) {
+        return false;
+    }
+    const char *ext = name + length - 4;
+    return ext[0] == '.' && (ext[1] == 'z' || ext[1] == 'Z') &&
+           (ext[2] == 'i' || ext[2] == 'I') && (ext[3] == 'p' || ext[3] == 'P');
+}
+
+static int compare_names(const void *a, const void *b) {
+    return strcmp((const char *)a, (const char *)b);
+}
+
+/* Copies a file name into a fixed pack-name buffer, cutting it short rather
+ * than risking a truncation warning on every caller. */
+static void copy_pack_name(char *dst, const char *src) {
+    const size_t length = strlen(src);
+    const size_t copy = length < BG_TEXTURE_PACK_NAME_MAX - 1 ? length
+                                                               : BG_TEXTURE_PACK_NAME_MAX - 1;
+    memcpy(dst, src, copy);
+    dst[copy] = '\0';
+}
+
+int texture_pack_list(char names[][BG_TEXTURE_PACK_NAME_MAX], int max) {
+    if (!names || max <= 0) {
+        return 0;
+    }
+    char found[BG_TEXTURE_PACK_LIST_MAX][BG_TEXTURE_PACK_NAME_MAX];
+    int count = 0;
+#ifdef _WIN32
+    WIN32_FIND_DATAA data;
+    HANDLE handle = FindFirstFileA("texturepacks\\*", &data);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return 0;
+    }
+    do {
+        if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            continue;
+        }
+        if (!zip_name(data.cFileName) || count >= BG_TEXTURE_PACK_LIST_MAX) {
+            continue;
+        }
+        copy_pack_name(found[count++], data.cFileName);
+    } while (FindNextFileA(handle, &data));
+    FindClose(handle);
+#else
+    DIR *dir = opendir("texturepacks");
+    if (!dir) {
+        return 0;
+    }
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL) {
+        if (!zip_name(entry->d_name) || count >= BG_TEXTURE_PACK_LIST_MAX) {
+            continue;
+        }
+        copy_pack_name(found[count++], entry->d_name);
+    }
+    closedir(dir);
+#endif
+    qsort(found, (size_t)count, sizeof(found[0]), compare_names);
+    const int written = count < max ? count : max;
+    for (int i = 0; i < written; ++i) {
+        copy_pack_name(names[i], found[i]);
+    }
+    return written;
 }
 
 /* Pack discovery: an explicit selection first, then selected.txt naming a pack
