@@ -107,22 +107,49 @@ On Windows, GLFW and GLEW are linked statically, so `blockforge.exe` runs on
 its own with no DLLs beside it. Every push to `main` builds the exe and a
 `blockforge-windows.zip` in the GitHub Actions workflow.
 
-## Your own textures
+## Texture packs
 
 The atlas is painted in code at startup, so the game needs no asset files. To
-replace that art, drop files into a `textures/` folder beside the executable;
-they are loaded over the painted tiles when the atlas is built:
+replace that art, build a texture pack: an ordinary `.zip` with one image per
+tile. Put it in a `texturepacks/` folder beside the executable.
 
-- `textures/atlas.png` (or `.bmp`) at exactly 512x512 (16x16 tiles of 32x32)
-  replaces the whole atlas at once.
-- `textures/tile_NN.png` (or `.bmp`) replaces one tile. `NN` is the tile index
-  in the atlas, two digits: `tile_01` is stone, `tile_02` dirt, `tile_03` grass
-  top, and so on. Any size works; the image is scaled to 32x32.
+A pack is named `pack.zip` or `default.zip` to load automatically. To choose
+between several packs, list the file name in `texturepacks/selected.txt`, for
+example `stonework.zip`. (`textures/pack.zip` also works.)
 
-PNGs may be 8-bit grey, grey+alpha, RGB, RGBA or palette, and must not be
-interlaced. BMPs may be uncompressed 24- or 32-bit. A missing folder, an
-unreadable file or a wrong-sized full atlas is ignored and the painted tile is
-kept. Applied overrides are reported on stderr at startup.
+Inside the zip, an image is matched to a tile by its file name, at any folder
+depth, so all of these paint stone:
+
+```
+stone.png
+block/stone.png
+assets/texture/stone.png
+```
+
+File names are case-insensitive. The tile names are the block faces
+(`stone`, `dirt`, `grass_top`, `grass_side`, `wood_side`, `wood_top`, `leaves`,
+`sand`, `water`, `bedrock`, `planks`, `sticks`, `crafting_top`, `crafting_side`,
+`brick`, `emberstone`, `ashsoil`, `lumenstone`, `magma`, `voidstone`,
+`cinderbrick`, `pale_quartz`, `crimson_side`, `crimson_top`, `bloodleaves`,
+`emberlode`, `ironlode`, `rift_portal`, `glowmoss`, `cinderstone`, `ashblock`,
+`torch`, `chest_side`, `chest_top`, `cinder_gate`) and the items
+(`item_stick`, `item_ember_shard`, `item_ash_dust`, `item_meat`,
+`item_wood_pickaxe`, `item_stone_pickaxe`, `item_ember_pickaxe`,
+`item_rift_key`, `item_emberheart`).
+
+A pack may also ship `atlas.png` (or `.bmp`) at exactly 512x512, which replaces
+the whole atlas at once. Any size works for a single tile; the image is scaled
+to 32x32.
+
+ZIP entries may be stored or DEFLATE-compressed, which is what every packer
+writes by default. PNGs may be 8-bit grey, grey+alpha, RGB, RGBA or palette and
+must not be interlaced; BMPs may be uncompressed 24- or 32-bit.
+
+Without a pack, the flat `textures/` folder still works: `textures/atlas.png`
+for the whole atlas and `textures/tile_NN.png` for one tile by index. It is
+applied after any pack, so it can tweak a single tile of one. A missing pack, an
+unreadable image or a wrong-sized full atlas is ignored and the painted tile is
+kept. What was applied is reported on stderr at startup.
 
 Every block face turns its tile by a quarter and mirrors it according to a
 hash of its world position, so a long merged wall still shows per-block

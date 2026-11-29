@@ -455,6 +455,31 @@ static unsigned char g_atlas_pixels[ATLAS_WIDTH * ATLAS_HEIGHT * 4];
 #define ITEM_TILE_BASE 32
 #define ITEM_TILE_COUNT 9
 
+/* Names a texture pack uses for each atlas tile. Kept beside the art tables so
+ * a new block only has to add its row here to be paintable from a pack. */
+static const char *const kTileNames[45] = {
+    NULL,               /* void */
+    "stone", "dirt", "grass_top", "grass_side", "wood_side", "wood_top",
+    "leaves", "sand", "water", "bedrock", "planks", "sticks", "crafting_top",
+    "crafting_side", "brick", "emberstone", "ashsoil", "lumenstone", "magma",
+    "voidstone", "cinderbrick", "pale_quartz", "crimson_side", "crimson_top",
+    "bloodleaves", "emberlode", "ironlode", "rift_portal", "glowmoss",
+    "cinderstone", "ashblock",
+    [ITEM_TILE_BASE + 0] = "item_stick",
+    [ITEM_TILE_BASE + 1] = "item_ember_shard",
+    [ITEM_TILE_BASE + 2] = "item_ash_dust",
+    [ITEM_TILE_BASE + 3] = "item_meat",
+    [ITEM_TILE_BASE + 4] = "item_wood_pickaxe",
+    [ITEM_TILE_BASE + 5] = "item_stone_pickaxe",
+    [ITEM_TILE_BASE + 6] = "item_ember_pickaxe",
+    [ITEM_TILE_BASE + 7] = "item_rift_key",
+    [ITEM_TILE_BASE + 8] = "item_emberheart",
+    [41] = "torch",
+    [42] = "chest_side",
+    [43] = "chest_top",
+    [44] = "cinder_gate"
+};
+
 typedef struct {
     const char *rows[8];
     unsigned char palette[4][3];
@@ -578,8 +603,17 @@ static GLuint build_atlas(void) {
         paint_item_tile(pixels, item);
     }
 
-    /* Supplied art lives in textures/ and simply paints over the code-made
-     * tiles; a missing folder keeps the painted atlas. */
+    /* A .zip texture pack paints over the code-made tiles first, then the flat
+     * textures/ folder has the last word. Neither is required. */
+    char pack_source[600] = { 0 };
+    const int packed = texture_apply_pack(pixels, ATLAS_WIDTH, ATLAS_HEIGHT, ATLAS_TILE,
+                                          kTileNames,
+                                          (int)(sizeof(kTileNames) / sizeof(kTileNames[0])),
+                                          pack_source, sizeof(pack_source));
+    if (packed > 0) {
+        fprintf(stderr, "BlockForge: applied %d tile(s) from texture pack %s\n", packed,
+                pack_source);
+    }
     const int overrides = texture_apply_overrides(pixels, ATLAS_WIDTH, ATLAS_HEIGHT, ATLAS_TILE);
     if (overrides > 0) {
         fprintf(stderr, "BlockForge: applied %d texture override(s) from textures/\n", overrides);

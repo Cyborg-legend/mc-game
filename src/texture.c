@@ -608,8 +608,25 @@ void texture_blit_tile(unsigned char *dst, int dst_width, int dst_height, int ti
     }
 }
 
-bool texture_load_rgba(const char *path, unsigned char **rgba, int *width, int *height) {
-    if (!path || !rgba || !width || !height) {
+/* Sniffs the container instead of trusting the extension, so a pack can hold
+ * either format under either name. */
+static bool decode_image(const unsigned char *bytes, size_t size, unsigned char **rgba,
+                         int *width, int *height) {
+    if (!bytes || size < 2 || !rgba || !width || !height) {
+        return false;
+    }
+    if (bytes[0] == 137) {
+        return png_decode(bytes, size, rgba, width, height);
+    }
+    if (bytes[0] == 'B' && bytes[1] == 'M') {
+        return bmp_decode(bytes, size, rgba, width, height);
+    }
+    return false;
+}
+
+/* Reads a whole file into memory; small helper shared by the pack reader. */
+static bool read_file(const char *path, unsigned char **bytes, size_t *size) {
+    if (!path || !bytes || !size) {
         return false;
     }
     FILE *file = fopen(path, "rb");
@@ -626,24 +643,29 @@ bool texture_load_rgba(const char *path, unsigned char **rgba, int *width, int *
         return false;
     }
     rewind(file);
-    unsigned char *bytes = (unsigned char *)malloc((size_t)length);
-    if (!bytes) {
+    unsigned char *buffer = (unsigned char *)malloc((size_t)length);
+    if (!buffer) {
         fclose(file);
         return false;
     }
-    const size_t got = fread(bytes, 1, (size_t)length, file);
+    const size_t got = fread(buffer, 1, (size_t)length, file);
     fclose(file);
     if (got != (size_t)length) {
-        free(bytes);
+        free(buffer);
         return false;
     }
+    *bytes = buffer;
+    *size = got;
+    return true;
+}
 
-    bool ok = false;
-    if (bytes[0] == 137) {
-        ok = png_decode(bytes, got, rgba, width, height);
-    } else if (bytes[0] == 'B' && bytes[1] == 'M') {
-        ok = bmp_decode(bytes, got, rgba, width, height);
+bool texture_load_rgba(const char *path, unsigned char **rgba, int *width, int *height) {
+    unsigned char *bytes = NULL;
+    size_t got = 0;
+    if (!read_file(path, &bytes, &got)) {
+        return false;
     }
+    const bool ok = decode_image(bytes, got, rgba, width, height);
     free(bytes);
     return ok;
 }
@@ -656,6 +678,344 @@ static bool try_pair(const char *base, unsigned char **rgba, int *width, int *he
     }
     snprintf(path, sizeof(path), "%s.bmp", base);
     return texture_load_rgba(path, rgba, width, height);
+}
+
+/* -------------------------------------------------------------------- ZIP */
+
+/* Texture packs are ordinary .zip archives: stored or raw-DEFLATE entries, the
+ * same two methods every packer writes by default. The central directory is
+ * parsed from the end of the file, so no decompression is needed to find an
+ * image, and the DEFLATE reader above does the rest. */
+
+typedef struct {
+    const unsigned char *data;
+    size_t size;
+} ZipArchive;
+
+typedef struct {
+    const unsigned char *name;
+    size_t name_length;
+    unsigned method;
+    size_t compressed_size;
+    size_t uncompressed_size;
+    size_t data_offset;
+} ZipEntry;
+
+static unsigned read_le16(const unsigned char *p) {
+    return (unsigned)p[0] | ((unsigned)p[1] << 8);
+}
+
+static unsigned read_le32(const unsigned char *p) {
+    return (unsigned)p[0] | ((unsigned)p[1] << 8) | ((unsigned)p[2] << 16) |
+           ((unsigned)p[3] << 24);
+}
+
+/* Locates the end-of-central-directory record and reports where the directory
+ * starts and how many entries it holds. */
+static bool zip_directory(const ZipArchive *zip, size_t *offset, size_t *entries) {
+    if (!zip || !zip->data || zip->size < 22) {
+        return false;
+    }
+    const size_t lowest = zip->size > 65557 ? zip->size - 65557 : 0;
+    for (size_t pos = zip->size - 22;; --pos) {
+        if (read_le32(zip->data + pos) == 0x06054b50u) {
+            const unsigned count = read_le16(zip->data + pos + 10);
+            const unsigned directory = read_le32(zip->data + pos + 16);
+            if (directory < zip->size) {
+                *offset = directory;
+                *entries = count;
+                return true;
+            }
+        }
+        if (pos == lowest) {
+            break;
+        }
+    }
+    return false;
+}
+
+/* Walks the central directory until a name matches; case-insensitive so packs
+ * written on Windows and Linux behave the same. */
+static bool zip_find(const ZipArchive *zip, const char *wanted, ZipEntry *entry) {
+    size_t offset = 0;
+    size_t count = 0;
+    if (!wanted || !entry || !zip_directory(zip, &offset, &count)) {
+        return false;
+    }
+    const size_t wanted_length = strlen(wanted);
+    for (size_t index = 0; index < count; ++index) {
+        if (offset + 46 > zip->size || read_le32(zip->data + offset) != 0x02014b50u) {
+            return false;
+        }
+        const unsigned char *header = zip->data + offset;
+        const unsigned name_length = read_le16(header + 28);
+        const unsigned extra_length = read_le16(header + 30);
+        const unsigned comment_length = read_le16(header + 32);
+        if (offset + 46 + name_length > zip->size) {
+            return false;
+        }
+        const unsigned char *name = header + 46;
+        if (name_length == wanted_length) {
+            size_t i = 0;
+            while (i < name_length) {
+                char a = (char)name[i];
+                char b = wanted[i];
+                if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+                if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+                if (a != b) {
+                    break;
+                }
+                ++i;
+            }
+            if (i == name_length) {
+                const unsigned local = read_le32(header + 42);
+                if (local + 30 > zip->size || read_le32(zip->data + local) != 0x04034b50u) {
+                    return false;
+                }
+                const unsigned local_name = read_le16(zip->data + local + 26);
+                const unsigned local_extra = read_le16(zip->data + local + 28);
+                entry->name = name;
+                entry->name_length = name_length;
+                entry->method = read_le16(header + 10);
+                entry->compressed_size = read_le32(header + 20);
+                entry->uncompressed_size = read_le32(header + 24);
+                entry->data_offset = local + 30 + local_name + local_extra;
+                return entry->data_offset + entry->compressed_size <= zip->size;
+            }
+        }
+        offset += 46 + name_length + extra_length + comment_length;
+    }
+    return false;
+}
+
+/* The file name part of an archive path: "block/stone.png" -> "stone.png". */
+static const char *path_basename(const char *path) {
+    const char *slash = strrchr(path, '/');
+    const char *backslash = strrchr(path, '\\');
+    if (backslash && (!slash || backslash > slash)) {
+        return backslash + 1;
+    }
+    return slash ? slash + 1 : path;
+}
+
+static bool equal_ignore_case(const char *a, const char *b) {
+    while (*a && *b) {
+        char ca = *a++;
+        char cb = *b++;
+        if (ca >= 'A' && ca <= 'Z') ca = (char)(ca - 'A' + 'a');
+        if (cb >= 'A' && cb <= 'Z') cb = (char)(cb - 'A' + 'a');
+        if (ca != cb) {
+            return false;
+        }
+    }
+    return *a == *b;
+}
+
+/* Finds an image anywhere in the pack by file name ("stone.png"), accepting a
+ * PNG or BMP container. Returns a decoded RGBA image for the caller to free. */
+static bool zip_image(const ZipArchive *zip, const char *filename, unsigned char **rgba,
+                      int *width, int *height) {
+    size_t offset = 0;
+    size_t count = 0;
+    if (!zip || !filename || !zip_directory(zip, &offset, &count)) {
+        return false;
+    }
+    for (size_t index = 0; index < count; ++index) {
+        if (offset + 46 > zip->size || read_le32(zip->data + offset) != 0x02014b50u) {
+            return false;
+        }
+        const unsigned char *header = zip->data + offset;
+        const unsigned name_length = read_le16(header + 28);
+        const unsigned extra_length = read_le16(header + 30);
+        const unsigned comment_length = read_le16(header + 32);
+        if (offset + 46 + name_length > zip->size) {
+            return false;
+        }
+        char name[256];
+        const size_t copy = name_length < sizeof(name) - 1 ? name_length : sizeof(name) - 1;
+        memcpy(name, header + 46, copy);
+        name[copy] = '\0';
+        if (!equal_ignore_case(path_basename(name), filename)) {
+            offset += 46 + name_length + extra_length + comment_length;
+            continue;
+        }
+
+        /* Match: read the local header for this entry and inflate it. */
+        ZipEntry entry;
+        if (!zip_find(zip, name, &entry)) {
+            return false;
+        }
+        if (entry.uncompressed_size == 0 || entry.uncompressed_size > 16u * 1024u * 1024u) {
+            return false;
+        }
+        const unsigned char *source = zip->data + entry.data_offset;
+        unsigned char *plain = NULL;
+        size_t plain_size = 0;
+        if (entry.method == 0) {
+            plain = (unsigned char *)malloc(entry.uncompressed_size);
+            if (!plain) {
+                return false;
+            }
+            memcpy(plain, source, entry.uncompressed_size);
+            plain_size = entry.uncompressed_size;
+        } else if (entry.method == 8) {
+            if (!inflate_raw(source, entry.compressed_size, &plain, &plain_size)) {
+                return false;
+            }
+        } else {
+            return false;
+        }
+        const bool ok = decode_image(plain, plain_size, rgba, width, height);
+        free(plain);
+        return ok;
+    }
+    return false;
+}
+
+/* ------------------------------------------------------------ pack lookup */
+
+/* An explicit path (from the game or a test) beats the conventional folders. */
+static char g_pack_override[512];
+
+void texture_pack_select(const char *path) {
+    if (!path) {
+        g_pack_override[0] = '\0';
+        return;
+    }
+    snprintf(g_pack_override, sizeof(g_pack_override), "%s", path);
+}
+
+/* Reads the first non-empty line of a small text file, trimming whitespace. */
+static bool read_first_line(const char *path, char *out, size_t size) {
+    FILE *file = fopen(path, "rb");
+    if (!file) {
+        return false;
+    }
+    char line[512];
+    bool found = false;
+    while (fgets(line, sizeof(line), file)) {
+        char *start = line;
+        while (*start == ' ' || *start == '\t') ++start;
+        size_t length = strlen(start);
+        while (length > 0 && (start[length - 1] == '\n' || start[length - 1] == '\r' ||
+                              start[length - 1] == ' ' || start[length - 1] == '\t')) {
+            start[--length] = '\0';
+        }
+        if (length > 0) {
+            snprintf(out, size, "%s", start);
+            found = true;
+            break;
+        }
+    }
+    fclose(file);
+    return found;
+}
+
+/* Pack discovery: an explicit selection first, then selected.txt naming a pack
+ * inside texturepacks/, then the folder's default names. */
+static bool pack_path(char *out, size_t size) {
+    if (g_pack_override[0]) {
+        snprintf(out, size, "%s", g_pack_override);
+        return true;
+    }
+    char selected[512];
+    if (read_first_line("texturepacks/selected.txt", selected, sizeof(selected))) {
+        if (strchr(selected, '.') && !strstr(selected, ".json")) {
+            snprintf(out, size, "texturepacks/%s", selected);
+        } else {
+            snprintf(out, size, "texturepacks/%s.zip", selected);
+        }
+        FILE *probe = fopen(out, "rb");
+        if (probe) {
+            fclose(probe);
+            return true;
+        }
+    }
+    static const char *const kCandidates[] = {
+        "texturepacks/pack.zip", "texturepacks/default.zip", "textures/pack.zip"
+    };
+    for (size_t i = 0; i < sizeof(kCandidates) / sizeof(kCandidates[0]); ++i) {
+        FILE *probe = fopen(kCandidates[i], "rb");
+        if (probe) {
+            fclose(probe);
+            snprintf(out, size, "%s", kCandidates[i]);
+            return true;
+        }
+    }
+    return false;
+}
+
+int texture_apply_pack(unsigned char *rgba, int atlas_width, int atlas_height, int tile_pixels,
+                       const char *const *tile_names, int tile_name_count, char *source,
+                       size_t source_size) {
+    if (source && source_size) {
+        source[0] = '\0';
+    }
+    if (!rgba || atlas_width <= 0 || atlas_height <= 0 || tile_pixels <= 0 || !tile_names) {
+        return 0;
+    }
+    char path[600];
+    if (!pack_path(path, sizeof(path))) {
+        return 0;
+    }
+    unsigned char *bytes = NULL;
+    size_t size = 0;
+    if (!read_file(path, &bytes, &size)) {
+        fprintf(stderr, "BlockForge: texture pack %s could not be read\n", path);
+        return 0;
+    }
+    ZipArchive zip;
+    zip.data = bytes;
+    zip.size = size;
+
+    int applied = 0;
+    unsigned char *image = NULL;
+    int width = 0;
+    int height = 0;
+
+    /* A whole-atlas image still works inside a pack, for packs that repaint
+     * every tile at once. */
+    if (zip_image(&zip, "atlas.png", &image, &width, &height) ||
+        zip_image(&zip, "atlas.bmp", &image, &width, &height)) {
+        if (width == atlas_width && height == atlas_height) {
+            memcpy(rgba, image, (size_t)atlas_width * (size_t)atlas_height * 4);
+            ++applied;
+        } else {
+            fprintf(stderr, "BlockForge: %s atlas is %dx%d, expected %dx%d; ignored\n", path,
+                    width, height, atlas_width, atlas_height);
+        }
+        free(image);
+        image = NULL;
+    }
+
+    const int columns = atlas_width / tile_pixels;
+    for (int tile = 0; tile < tile_name_count; ++tile) {
+        const char *name = tile_names[tile];
+        if (!name || !name[0]) {
+            continue;
+        }
+        char filename[96];
+        snprintf(filename, sizeof(filename), "%s.png", name);
+        bool found = zip_image(&zip, filename, &image, &width, &height);
+        if (!found) {
+            snprintf(filename, sizeof(filename), "%s.bmp", name);
+            found = zip_image(&zip, filename, &image, &width, &height);
+        }
+        if (!found) {
+            continue;
+        }
+        texture_blit_tile(rgba, atlas_width, atlas_height, (tile % columns) * tile_pixels,
+                          (tile / columns) * tile_pixels, tile_pixels, image, width, height);
+        free(image);
+        image = NULL;
+        ++applied;
+    }
+
+    if (source && source_size) {
+        snprintf(source, source_size, "%s", path);
+    }
+    free(bytes);
+    return applied;
 }
 
 int texture_apply_overrides(unsigned char *rgba, int atlas_width, int atlas_height,

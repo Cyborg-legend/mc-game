@@ -2,6 +2,7 @@
 #define BLOCKFORGE_C_TEXTURE_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 /* Decodes a PNG or a BMP into a freshly allocated RGBA buffer. PNGs must be
  * 8-bit and non-interlaced (grey, grey+alpha, RGB, RGBA or palette); BMPs must
@@ -18,5 +19,19 @@ void texture_blit_tile(unsigned char *dst, int dst_width, int dst_height, int ti
  * missing folder or unreadable file is not an error, the painted tile stays. */
 int texture_apply_overrides(unsigned char *rgba, int atlas_width, int atlas_height,
                             int tile_pixels);
+
+/* Texture packs are .zip archives. They are found automatically in
+ * texturepacks/ (selected.txt names one, otherwise pack.zip or default.zip), or
+ * in textures/pack.zip. Inside, any .png/.bmp whose file name matches a tile
+ * name (stone.png, grass_top.png, item_stick.png, ...) is painted over that
+ * tile at any folder depth, and a full-size atlas.png repaints the whole atlas.
+ * Returns how many images were applied; source receives the pack path used. */
+int texture_apply_pack(unsigned char *rgba, int atlas_width, int atlas_height, int tile_pixels,
+                       const char *const *tile_names, int tile_name_count, char *source,
+                       size_t source_size);
+
+/* Pins the pack to one path instead of the automatic search. NULL resumes the
+ * automatic search. */
+void texture_pack_select(const char *path);
 
 #endif /* BLOCKFORGE_C_TEXTURE_H */

@@ -224,6 +224,13 @@ if(BUILD_TESTING)
     bfc_check(check_loot)
     add_test(NAME loot COMMAND check_loot)
 
+    add_executable(check_texturepack
+        ${BFC_ROOT}/tests/check_texturepack.c
+        ${BFC_ROOT}/src/texture.c
+    )
+    bfc_check(check_texturepack)
+    add_test(NAME texturepack COMMAND check_texturepack)
+
     add_executable(check_chunkqueue ${BFC_ROOT}/tests/check_chunkqueue.c)
     bfc_check(check_chunkqueue)
     target_link_libraries(check_chunkqueue PRIVATE blockforge_chunkqueue)
