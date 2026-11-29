@@ -100,8 +100,10 @@ With that switch on, one POSIX worker thread builds chunk terrain from the seed
 and hands block arrays back to the main thread, which still does the lighting,
 tree decoration and meshing. The queue is bounded and refuses duplicate chunks,
 and a client that falls behind drops finished chunks rather than blocking the
-worker. It is off by default, is not available on Windows, and keeps the
-synchronous path as the supported one.
+worker. The main thread adopts only a bounded slice of the finished chunks per
+frame (a few chunks, inside a small share of the frame budget), so a backlog
+arrives over several frames instead of in one hitch. It is off by default, is
+not available on Windows, and keeps the synchronous path as the supported one.
 
 On Windows, GLFW and GLEW are linked statically, so `blockforge.exe` runs on
 its own with no DLLs beside it. Every push to `main` builds the exe and a
@@ -117,8 +119,12 @@ fullscreen, VSync, the frame cap and one row per key binding.
   repaints the atlas immediately, so the new art shows without a restart.
   `AUTO` goes back to the `selected.txt` / `pack.zip` search.
 - **WINDOW SIZE** cycles 1280x720, 1600x900, 1920x1080 and 2560x1440 and resizes
-  the window at once. Fullscreen uses the monitor's mode; the picked size comes
-  back when fullscreen is turned off.
+  the window at once. Sizes larger than the monitor's work area are skipped, so
+  a laptop is never offered a window that would hang off the screen; a saved
+  size that no longer fits opens on the largest that does. Fullscreen uses the
+  monitor's mode, and the layout and viewport are recomputed for its
+  framebuffer, so starting the game in fullscreen is sized correctly from the
+  first frame. The picked window size comes back when fullscreen is turned off.
 - **INTERFACE SCALE** (75%, 100%, 125%, 150%) changes how many layout pixels the
   framebuffer is divided into, so menus, the HUD and the debug text grow or
   shrink. World rendering keeps its own field of view.

@@ -6,6 +6,7 @@
 #include "timestep.h"
 #include "interp.h"
 #include "framecap.h"
+#include "chunkbudget.h"
 #include "uiscale.h"
 #include "windowsize.h"
 #include "worldmeta.h"
@@ -340,6 +341,18 @@ static void app_layout(App *app, int frame_width, int frame_height) {
     app->renderer.ui_height = app->height;
 }
 
+/* Sizes the layout and the viewport from the window's real framebuffer. The
+ * resize callback normally does this, but callbacks are only registered after
+ * startup has applied the saved display mode, and a monitor change can arrive
+ * a frame late, so the setup paths ask for the size themselves. */
+static void app_refresh_layout(App *app, GLFWwindow *window) {
+    int frame_w = 0;
+    int frame_h = 0;
+    glfwGetFramebufferSize(window, &frame_w, &frame_h);
+    app_layout(app, frame_w, frame_h);
+    glViewport(0, 0, app->frame_width, app->frame_height);
+}
+
 static void on_cursor(GLFWwindow *window, double x, double y) {
     static double last_x = 0.0;
     static double last_y = 0.0;
@@ -525,6 +538,41 @@ static void settings_save(const App *app) {
     fclose(file);
 }
 
+/* The usable part of the primary monitor. A window bigger than this hangs off
+ * the screen, so the size list stops at the largest entry that fits. */
+static void window_work_area(int *width, int *height) {
+    *width = bg_windowsize_width(BG_WINDOWSIZE_COUNT - 1);
+    *height = bg_windowsize_height(BG_WINDOWSIZE_COUNT - 1);
+    GLFWmonitor *monitor = glfwGetPrimaryMonitor();
+    if (!monitor) {
+        return;
+    }
+    int x = 0;
+    int y = 0;
+    int area_w = 0;
+    int area_h = 0;
+    glfwGetMonitorWorkarea(monitor, &x, &y, &area_w, &area_h);
+    if (area_w > 0 && area_h > 0) {
+        *width = area_w;
+        *height = area_h;
+    }
+}
+
+/* Windowed size for the chosen slot, shrunk to the monitor in the rare case
+ * where even the smallest table entry is larger than the display. */
+static void app_window_size(const App *app, int *width, int *height) {
+    int area_w = 0;
+    int area_h = 0;
+    window_work_area(&area_w, &area_h);
+    if (bg_windowsize_largest_fitting(area_w, area_h) < 0) {
+        *width = area_w;
+        *height = area_h;
+        return;
+    }
+    *width = bg_windowsize_width(app->window_slot);
+    *height = bg_windowsize_height(app->window_slot);
+}
+
 static void settings_apply_fullscreen(App *app, GLFWwindow *window) {
     GLFWmonitor *monitor = glfwGetPrimaryMonitor();
     if (!monitor) {
@@ -537,8 +585,10 @@ static void settings_apply_fullscreen(App *app, GLFWwindow *window) {
                                  mode->refreshRate);
         }
     } else {
-        glfwSetWindowMonitor(window, NULL, 80, 60, bg_windowsize_width(app->window_slot),
-                             bg_windowsize_height(app->window_slot), GLFW_DONT_CARE);
+        int width = 0;
+        int height = 0;
+        app_window_size(app, &width, &height);
+        glfwSetWindowMonitor(window, NULL, 80, 60, width, height, GLFW_DONT_CARE);
     }
 }
 
@@ -800,6 +850,12 @@ static UiRect settings_step_rect(const App *app, int index, bool plus) {
 /* Opening the screen picks up any pack dropped into texturepacks/ while the
  * game was running. */
 static void settings_open(App *app) {
+    /* A monitor change since the last visit may have made the saved size too
+     * big to show, so the row opens on a size that fits. */
+    int area_w = 0;
+    int area_h = 0;
+    window_work_area(&area_w, &area_h);
+    app->window_slot = bg_windowsize_fitting(app->window_slot, area_w, area_h);
     texture_packs_refresh(app);
     if (app->settings_choice >= settings_row_count()) {
         app->settings_choice = 0;
@@ -1589,13 +1645,23 @@ static void pump_generated_chunks(App *app) {
     if (!app->chunk_worker) {
         return;
     }
+    /* Only a slice of this frame goes to adopting terrain. Taking every ready
+     * chunk at once turns one walking step into a visible hitch, so the rest
+     * waits for the next frame. */
+    const int hz = app->vsync ? 0 : bg_framecap_hz(app->frame_cap);
+    const double target = hz > 0 ? 1.0 / (double)hz : 1.0 / 60.0;
+    const double limit = bg_chunkbudget_limit(target);
+    const double start = glfwGetTime();
     BgChunkResult result;
     int adopted = 0;
-    while (adopted < 48 && chunkworker_take(app->chunk_worker, &result)) {
+    while (bg_chunkbudget_allow(glfwGetTime() - start, limit, adopted) &&
+           chunkworker_take(app->chunk_worker, &result)) {
+        /* Counted even when the chunk is refused, so a run of rejects cannot
+         * ignore the budget. */
+        ++adopted;
         if (!world_adopt_chunk(&app->world, result.cx, result.cy, result.cz, result.blocks)) {
             continue;
         }
-        ++adopted;
         if (result.cy == 0) {
             const int x0 = result.cx * CHUNK_SIZE;
             const int z0 = result.cz * CHUNK_SIZE;
@@ -3651,25 +3717,31 @@ static void handle_settings_input(App *app, GLFWwindow *window) {
             set_toast(app, message);
         }
     } else if (choice == 4 && change != 0) {
-        app->window_slot = bg_windowsize_next(app->window_slot, change);
+        int area_w = 0;
+        int area_h = 0;
+        window_work_area(&area_w, &area_h);
+        app->window_slot =
+            bg_windowsize_next_fitting(app->window_slot, change, area_w, area_h);
         if (!app->fullscreen) {
-            glfwSetWindowSize(window, bg_windowsize_width(app->window_slot),
-                              bg_windowsize_height(app->window_slot));
+            int width = 0;
+            int height = 0;
+            app_window_size(app, &width, &height);
+            glfwSetWindowSize(window, width, height);
+            app_refresh_layout(app, window);
         }
         set_toast(app, bg_windowsize_label(app->window_slot));
     } else if (choice == 5 && change != 0) {
         app->ui_scale_slot = bg_uiscale_next(app->ui_scale_slot, change);
-        int frame_w = 0;
-        int frame_h = 0;
-        glfwGetFramebufferSize(window, &frame_w, &frame_h);
-        app_layout(app, frame_w, frame_h);
-        glViewport(0, 0, app->frame_width, app->frame_height);
+        app_refresh_layout(app, window);
         set_toast(app, bg_uiscale_label(app->ui_scale_slot));
     } else if (choice == 6 && (change != 0 || toggle)) {
         app->invert_y = !app->invert_y;
     } else if (choice == 7 && (change != 0 || toggle)) {
         app->fullscreen = !app->fullscreen;
         settings_apply_fullscreen(app, window);
+        /* The new mode changes the framebuffer, so the layout and the viewport
+         * have to follow it before the next frame is drawn. */
+        app_refresh_layout(app, window);
     } else if (choice == 8 && (change != 0 || toggle)) {
         app->vsync = !app->vsync;
         glfwSwapInterval(app->vsync ? 1 : 0);
@@ -4517,8 +4589,17 @@ int main(void) {
     texture_packs_refresh(&g_app);
     texture_pack_apply(&g_app, false);
 
-    glfwSetWindowSize(window, bg_windowsize_width(g_app.window_slot),
-                      bg_windowsize_height(g_app.window_slot));
+    int area_w = 0;
+    int area_h = 0;
+    window_work_area(&area_w, &area_h);
+    g_app.window_slot = bg_windowsize_fitting(g_app.window_slot, area_w, area_h);
+    int window_w = 0;
+    int window_h = 0;
+    app_window_size(&g_app, &window_w, &window_h);
+    glfwSetWindowSize(window, window_w, window_h);
+    /* The saved display mode is applied before the first layout so fullscreen
+     * starts on the monitor's framebuffer, not the default window's. */
+    settings_apply_fullscreen(&g_app, window);
 
     if (!renderer_init(&g_app.renderer)) {
         fprintf(stderr, "Renderer initialisation failed\n");
@@ -4527,10 +4608,7 @@ int main(void) {
         return 1;
     }
 
-    int frame_w = 1280;
-    int frame_h = 720;
-    glfwGetFramebufferSize(window, &frame_w, &frame_h);
-    app_layout(&g_app, frame_w, frame_h);
+    app_refresh_layout(&g_app, window);
 #ifdef BG_ASYNC_CHUNKS
     g_app.chunk_worker = chunkworker_create(generate_chunk_offthread, &g_app);
     if (!g_app.chunk_worker) {
@@ -4538,7 +4616,6 @@ int main(void) {
     }
 #endif
     glfwSwapInterval(g_app.vsync ? 1 : 0);
-    settings_apply_fullscreen(&g_app, window);
     audio_init();
     worlds_read_index(&g_app);
     worlds_import_legacy(&g_app);
@@ -4550,8 +4627,6 @@ int main(void) {
     glfwSetCursorPosCallback(window, on_cursor);
     glfwSetFramebufferSizeCallback(window, on_framebuffer_size);
     glfwSetWindowFocusCallback(window, on_focus);
-
-    glViewport(0, 0, g_app.frame_width, g_app.frame_height);
 
     double previous = glfwGetTime();
     while (!glfwWindowShouldClose(window)) {

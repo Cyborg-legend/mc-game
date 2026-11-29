@@ -245,6 +245,13 @@ if(BUILD_TESTING)
     bfc_check(check_uiscale)
     add_test(NAME uiscale COMMAND check_uiscale)
 
+    add_executable(check_chunkbudget
+        ${BFC_ROOT}/tests/check_chunkbudget.c
+        ${BFC_ROOT}/src/chunkbudget.c
+    )
+    bfc_check(check_chunkbudget)
+    add_test(NAME chunkbudget COMMAND check_chunkbudget)
+
     add_executable(check_chunkqueue ${BFC_ROOT}/tests/check_chunkqueue.c)
     bfc_check(check_chunkqueue)
     target_link_libraries(check_chunkqueue PRIVATE blockforge_chunkqueue)
