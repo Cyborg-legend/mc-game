@@ -44,6 +44,14 @@ Each row of the world list shows a small seed-derived preview of the world, the
 realm it was last saved in and how long ago it was last played (`PLAYED 3 H
 AGO`, `NEVER PLAYED`). The stamp is written when a world is opened.
 
+The list can be ordered by **recent** (the last world played first, never-played
+ones last), by **name** (A to Z, ignoring case) or by **created** (oldest slot
+first); `O` cycles the order, the current one shows in the top-right corner, and
+the choice is saved with the settings. Naming keeps rows apart: a copy becomes
+`Name copy`, or `Name copy (2)` when that is taken, and renaming a world to a
+name another world already uses is refused. `src/worldlist.c` holds the orders
+and the naming rules, and the headless `worldlist` check covers them.
+
 Settings also cover mouse sensitivity, field of view, render distance,
 inverted look, fullscreen, a VSync toggle and a frame cap; all of them are
 saved with the bindings. The frame cap (60, 120, 144 or 240 FPS, or off) only

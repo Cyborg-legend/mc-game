@@ -273,6 +273,14 @@ if(BUILD_TESTING)
     bfc_check(check_comfort)
     add_test(NAME comfort COMMAND check_comfort)
 
+    add_executable(check_worldlist
+        ${BFC_ROOT}/tests/check_worldlist.c
+        ${BFC_ROOT}/src/worldlist.c
+        ${BFC_ROOT}/src/worldmeta.c
+    )
+    bfc_check(check_worldlist)
+    add_test(NAME worldlist COMMAND check_worldlist)
+
     add_executable(check_recipebook
         ${BFC_ROOT}/tests/check_recipebook.c
         ${BFC_ROOT}/src/recipebook.c

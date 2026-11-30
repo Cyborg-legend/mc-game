@@ -11,6 +11,7 @@
 #include "grave.h"
 #include "recipebook.h"
 #include "comfort.h"
+#include "worldlist.h"
 #include "uiscale.h"
 #include "windowsize.h"
 #include "worldmeta.h"
@@ -122,6 +123,7 @@ typedef struct App {
     int world_choice;
     int active_world;
     int world_delete_confirm; /* row whose DELETE was clicked once */
+    int world_sort;          /* order the world list is shown in */
     float mouse_x, mouse_y;
     int mine_x, mine_y, mine_z;
     float mine_progress;
@@ -485,6 +487,7 @@ static void settings_defaults(App *app) {
     app->pack_count = 0;
     app->show_debug = false;
     app->settings_choice = 0;
+    app->world_sort = BG_WORLD_SORT_RECENT;
     bg_comfort_defaults(&app->comfort);
     app->bob_phase = 0.0f;
     app->shake_timer = 0.0f;
@@ -542,6 +545,8 @@ static void settings_load(App *app) {
             app->comfort.shake = value != 0.0f;
         } else if (strcmp(key, "flash") == 0) {
             app->comfort.flash = value != 0.0f;
+        } else if (strcmp(key, "world_sort") == 0) {
+            app->world_sort = bg_world_sort_clamp((int)(value + 0.5f));
         }
     }
     fclose(file);
@@ -555,13 +560,13 @@ static void settings_save(const App *app) {
     fprintf(file,
             "sensitivity %.6f\nfov %.5f\nrender_dist %d\ninvert_y %d\nfullscreen %d\n"
             "vsync %d\nframe_cap %d\nwindow_slot %d\nui_scale %d\ntexture_pack %s\n"
-            "bob %d\nshake %d\nflash %d\n",
+            "bob %d\nshake %d\nflash %d\nworld_sort %d\n",
             (double)app->sensitivity, (double)app->fov, app->render_dist,
             app->invert_y ? 1 : 0, app->fullscreen ? 1 : 0, app->vsync ? 1 : 0,
             app->frame_cap, app->window_slot, app->ui_scale_slot,
             app->texture_pack[0] ? app->texture_pack : "-",
             app->comfort.bob ? 1 : 0, app->comfort.shake ? 1 : 0,
-            app->comfort.flash ? 1 : 0);
+            app->comfort.flash ? 1 : 0, bg_world_sort_clamp(app->world_sort));
     bindings_write(&app->bindings, file);
     fclose(file);
 }
@@ -1068,6 +1073,46 @@ static void worlds_read_index(App *app) {
     worlds_read_index_file(app, backup);
 }
 
+/* The list as the pure ordering tools see it, without the app's own types. */
+static void worlds_meta(const App *app, BgWorldMeta *out) {
+    for (int i = 0; i < app->world_count; ++i) {
+        out[i].id = app->worlds[i].id;
+        snprintf(out[i].name, sizeof(out[i].name), "%s", app->worlds[i].name);
+        out[i].seed = app->worlds[i].seed;
+        out[i].dimension = (int)app->worlds[i].dimension;
+        out[i].played = app->worlds[i].played;
+    }
+}
+
+/* Puts the list in the chosen order. The entries themselves move, so every
+ * index in the app (the selection, the open world, an armed DELETE) is carried
+ * across to the new position rather than being left pointing at another world. */
+static void worlds_apply_sort(App *app) {
+    if (app->world_count <= 0) {
+        return;
+    }
+    BgWorldMeta metas[MAX_WORLDS];
+    worlds_meta(app, metas);
+    int order[MAX_WORLDS];
+    int moved[MAX_WORLDS];
+    if (bg_world_order(metas, app->world_count, app->world_sort, order) != app->world_count) {
+        return;
+    }
+    WorldEntry sorted[MAX_WORLDS];
+    for (int i = 0; i < app->world_count; ++i) {
+        sorted[i] = app->worlds[order[i]];
+        moved[order[i]] = i;
+    }
+    memcpy(app->worlds, sorted, sizeof(sorted[0]) * (size_t)app->world_count);
+    if (app->active_world >= 0 && app->active_world < app->world_count) {
+        app->active_world = moved[app->active_world];
+    }
+    if (app->world_choice >= 0 && app->world_choice < app->world_count) {
+        app->world_choice = moved[app->world_choice];
+    }
+    app->world_delete_confirm = -1;
+}
+
 static int worlds_next_id(const App *app) {
     int id = 1;
     for (int i = 0; i < app->world_count; ++i) {
@@ -1183,6 +1228,7 @@ static void delete_world(App *app, int index) {
     }
     app->world_delete_confirm = -1;
     worlds_write_index(app);
+    worlds_apply_sort(app);
 
     char message[96];
     snprintf(message, sizeof(message), "Erased %s.", name);
@@ -1226,8 +1272,18 @@ static void finish_rename(App *app) {
         app->rename_text[0] == '\0') {
         return;
     }
+    /* Two rows with the same name would be impossible to tell apart, so a clash
+     * is refused instead of silently creating a twin. */
+    BgWorldMeta metas[MAX_WORLDS];
+    worlds_meta(app, metas);
+    if (bg_world_find_name(metas, app->world_count, app->rename_text,
+                           app->world_choice) >= 0) {
+        set_toast(app, "Another world already has that name.");
+        return;
+    }
     snprintf(app->worlds[app->world_choice].name, WORLD_NAME_MAX, "%s", app->rename_text);
     worlds_write_index(app);
+    worlds_apply_sort(app);
     set_toast(app, "World renamed.");
 }
 
@@ -1265,8 +1321,13 @@ static void world_copy(App *app, int index) {
 
     WorldEntry *entry = &app->worlds[app->world_count];
     entry->id = new_id;
+    /* A copy of a copy must not end up with a name already in the list. */
+    char copy_base[WORLD_NAME_MAX];
     char copy_name[WORLD_NAME_MAX];
-    snprintf(copy_name, sizeof(copy_name), "%.16s copy", app->worlds[index].name);
+    snprintf(copy_base, sizeof(copy_base), "%.14s copy", app->worlds[index].name);
+    BgWorldMeta metas[MAX_WORLDS];
+    worlds_meta(app, metas);
+    bg_world_unique_name(metas, app->world_count, copy_base, copy_name, sizeof(copy_name));
     snprintf(entry->name, WORLD_NAME_MAX, "%s", copy_name);
     entry->seed = app->worlds[index].seed;
     entry->dimension = app->worlds[index].dimension;
@@ -1274,6 +1335,7 @@ static void world_copy(App *app, int index) {
     app->world_count++;
     app->world_choice = app->world_count - 1;
     worlds_write_index(app);
+    worlds_apply_sort(app);
     set_toast(app, "World copied.");
 }
 
@@ -1440,6 +1502,7 @@ static bool world_import_bundle(App *app, const char *path) {
     entry->played = 0;
     app->world_choice = app->world_count - 1;
     worlds_write_index(app);
+    worlds_apply_sort(app);
     return true;
 }
 
@@ -2054,6 +2117,7 @@ static void start_new_world(App *app, GLFWwindow *window) {
     app->active_world = app->world_count;
     app->world_count++;
     worlds_write_index(app);
+    worlds_apply_sort(app);
 
     world_set_seed(&app->world, seed);
     begin_loading(app, app->create_dimension);
@@ -2541,8 +2605,14 @@ static void render_worlds(App *app) {
 
     ui_text_centered(&ui, width * 0.5f, height - 52.0f, 1.5f,
                      "CLICK A WORLD TO PLAY IT   DELETE ERASES IT (TWO CLICKS)", muted);
+    char sort_line[48];
+    snprintf(sort_line, sizeof(sort_line), "ORDER: %s", bg_world_sort_name(app->world_sort));
+    const float sort_x = width - ui_text_width(sort_line, 1.5f) - 24.0f;
+    ui_text(&ui, sort_x, height * 0.16f, 1.5f, sort_line, muted);
+
     ui_text_centered(&ui, width * 0.5f, height - 30.0f, 1.5f,
-                     "N RENAME   C COPY   X EXPORT .BFW   I IMPORT   ESC BACK", muted);
+                     "N RENAME   C COPY   X EXPORT .BFW   I IMPORT   O ORDER   ESC BACK",
+                     muted);
 
     if (app->toast_timer > 0.0f) {
         ui_text_centered(&ui, width * 0.5f, height - 78.0f, 1.7f, app->toast, title);
@@ -3870,6 +3940,9 @@ static void handle_title_input(App *app, GLFWwindow *window) {
     if (activate) {
         audio_play(BG_SOUND_CLICK);
         if (app->menu_choice == 0) {
+            /* The last world played may have moved since the list was drawn, so
+             * the order is applied before picking its row. */
+            worlds_apply_sort(app);
             app->world_choice = (app->active_world >= 0 && app->active_world < app->world_count)
                                     ? app->active_world
                                     : 0;
@@ -4074,6 +4147,18 @@ static void handle_worlds_input(App *app, GLFWwindow *window) {
         app->state = STATE_TITLE;
         app->menu_choice = 0;
         app->world_delete_confirm = -1;
+        return;
+    }
+
+    /* The list order is a setting of its own, so it outlives the screen. */
+    if (key_pressed(app, GLFW_KEY_O)) {
+        app->world_sort = bg_world_sort_next(app->world_sort);
+        worlds_apply_sort(app);
+        settings_save(app);
+        char message[64];
+        snprintf(message, sizeof(message), "World list ordered by %s.",
+                 bg_world_sort_name(app->world_sort));
+        set_toast(app, message);
         return;
     }
 
@@ -4955,6 +5040,7 @@ int main(void) {
     audio_init();
     worlds_read_index(&g_app);
     worlds_import_legacy(&g_app);
+    worlds_apply_sort(&g_app);
     g_app.menu_choice = g_app.world_count > 0 ? 0 : 1;
 
     glfwSetKeyCallback(window, on_key);
