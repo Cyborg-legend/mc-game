@@ -12,6 +12,7 @@
 #include "recipebook.h"
 #include "comfort.h"
 #include "worldlist.h"
+#include "gamepad.h"
 #include "uiscale.h"
 #include "windowsize.h"
 #include "worldmeta.h"
@@ -124,6 +125,13 @@ typedef struct App {
     int active_world;
     int world_delete_confirm; /* row whose DELETE was clicked once */
     int world_sort;          /* order the world list is shown in */
+    /* Gamepad: the decoded look, the held buttons, and the keys this frame's
+     * pad presses were injected as (so they can be let go again). */
+    float pad_look_x, pad_look_y;
+    bool pad_mine, pad_place;
+    int pad_hotbar;
+    int pad_keys[16];
+    int pad_key_count;
     float mouse_x, mouse_y;
     int mine_x, mine_y, mine_z;
     float mine_progress;
@@ -422,6 +430,118 @@ static bool key_pressed(const App *app, int key) {
 /* A press of whatever key the player bound to this action. */
 static bool action_pressed(const App *app, BgAction action) {
     return key_pressed(app, bindings_key(&app->bindings, action));
+}
+
+/* -------------------------------------------------------------- gamepad */
+
+/* Holds a key down for the pad. The keys are recorded so the next frame can let
+ * them go: the keyboard callback never fires for an injected key, so one would
+ * otherwise stay down for good. */
+static void pad_key(App *app, int key, bool down) {
+    if (!down || key <= 0 || key >= INPUT_KEY_COUNT) {
+        return;
+    }
+    app->input.keys[key] = true;
+    for (int i = 0; i < app->pad_key_count; ++i) {
+        if (app->pad_keys[i] == key) {
+            return;
+        }
+    }
+    if (app->pad_key_count < (int)(sizeof(app->pad_keys) / sizeof(app->pad_keys[0]))) {
+        app->pad_keys[app->pad_key_count++] = key;
+    }
+}
+
+/* One gamepad, read and folded into the input the rest of the game already
+ * understands: keys for walking and actions (so rebindings are honoured),
+ * mouse buttons for mining and building, and the right stick for looking.
+ * Menus hear the pad as arrows, Enter and Escape, which is all they need. */
+static void update_gamepad(App *app) {
+    for (int i = 0; i < app->pad_key_count; ++i) {
+        app->input.keys[app->pad_keys[i]] = false;
+    }
+    app->pad_key_count = 0;
+
+    BgPadRaw raw;
+    memset(&raw, 0, sizeof(raw));
+    GLFWgamepadstate state;
+    if (glfwJoystickIsGamepad(GLFW_JOYSTICK_1) &&
+        glfwGetGamepadState(GLFW_JOYSTICK_1, &state)) {
+        raw.present = true;
+        for (int i = 0; i < BG_PAD_BUTTON_COUNT; ++i) {
+            raw.buttons[i] = state.buttons[i] == GLFW_PRESS;
+        }
+        for (int i = 0; i < BG_PAD_AXIS_COUNT; ++i) {
+            raw.axes[i] = state.axes[i];
+        }
+    }
+
+    BgPadFrame pad;
+    bg_pad_decode(&raw, &pad);
+    app->pad_look_x = pad.look_x;
+    app->pad_look_y = pad.look_y;
+
+    if (!raw.present || app->state != STATE_PLAYING) {
+        /* Leaving play, or unplugging, must not leave a mouse button held. */
+        if (app->pad_mine) {
+            app->input.mouse_held[0] = false;
+        }
+        if (app->pad_place) {
+            app->input.mouse_held[1] = false;
+        }
+        app->pad_mine = false;
+        app->pad_place = false;
+        app->pad_hotbar = 0;
+        if (!raw.present) {
+            return;
+        }
+        pad_key(app, GLFW_KEY_UP, pad.nav_up);
+        pad_key(app, GLFW_KEY_DOWN, pad.nav_down);
+        pad_key(app, GLFW_KEY_LEFT, pad.nav_left);
+        pad_key(app, GLFW_KEY_RIGHT, pad.nav_right);
+        pad_key(app, GLFW_KEY_ENTER, pad.jump);
+        pad_key(app, GLFW_KEY_ESCAPE, pad.sprint);
+        return;
+    }
+
+    pad_key(app, bindings_key(&app->bindings, BG_ACTION_FORWARD), pad.move_y >= BG_PAD_MOVE);
+    pad_key(app, bindings_key(&app->bindings, BG_ACTION_BACK), pad.move_y <= -BG_PAD_MOVE);
+    pad_key(app, bindings_key(&app->bindings, BG_ACTION_RIGHT), pad.move_x >= BG_PAD_MOVE);
+    pad_key(app, bindings_key(&app->bindings, BG_ACTION_LEFT), pad.move_x <= -BG_PAD_MOVE);
+    pad_key(app, bindings_key(&app->bindings, BG_ACTION_JUMP), pad.jump);
+    pad_key(app, bindings_key(&app->bindings, BG_ACTION_SPRINT), pad.sprint);
+    pad_key(app, bindings_key(&app->bindings, BG_ACTION_INVENTORY), pad.inventory);
+    pad_key(app, bindings_key(&app->bindings, BG_ACTION_DROP), pad.drop);
+    pad_key(app, bindings_key(&app->bindings, BG_ACTION_EAT), pad.eat);
+    pad_key(app, GLFW_KEY_ESCAPE, pad.pause);
+    pad_key(app, GLFW_KEY_F3, pad.debug);
+
+    /* A trigger that has just gone down is a mouse press; one still down keeps
+     * mining or building, exactly like the buttons. */
+    if (pad.mine) {
+        app->input.mouse_held[0] = true;
+        if (!app->pad_mine) {
+            app->input.mouse[0] = true;
+        }
+    } else if (app->pad_mine) {
+        app->input.mouse_held[0] = false;
+    }
+    if (pad.place) {
+        app->input.mouse_held[1] = true;
+        if (!app->pad_place) {
+            app->input.mouse[1] = true;
+        }
+    } else if (app->pad_place) {
+        app->input.mouse_held[1] = false;
+    }
+
+    if (pad.hotbar_step != 0 && app->pad_hotbar == 0) {
+        app->player.selected = (app->player.selected + pad.hotbar_step + 9) % 9;
+    }
+
+    app->pad_mine = pad.mine;
+    app->pad_place = pad.place;
+    app->pad_hotbar = pad.hotbar_step;
 }
 
 static uint64_t column_key(int cx, int cz) {
@@ -4654,6 +4774,10 @@ static void update_playing(App *app, float dt, GLFWwindow *window) {
     app->player.yaw += (float)app->input.mouse_dx * look_speed;
     app->player.pitch += (float)app->input.mouse_dy * look_speed *
                          (app->invert_y ? 1.0f : -1.0f);
+    /* The right stick turns at a steady rate instead of in mouse pixels. */
+    app->player.yaw += app->pad_look_x * BG_PAD_LOOK_RATE * dt;
+    app->player.pitch += app->pad_look_y * BG_PAD_LOOK_RATE * dt *
+                         (app->invert_y ? -1.0f : 1.0f);
     if (app->player.pitch > 1.5533f) app->player.pitch = 1.5533f;
     if (app->player.pitch < -1.5533f) app->player.pitch = -1.5533f;
     app->input.mouse_dx = 0;
@@ -5066,6 +5190,7 @@ int main(void) {
             g_app.toast_timer -= dt;
         }
         crash_snapshot();
+        update_gamepad(&g_app);
 
         if (key_pressed(&g_app, GLFW_KEY_F2)) {
             g_app.screenshot_pending = true;

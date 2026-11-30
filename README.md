@@ -40,6 +40,15 @@ Walk, sprint, jump, inventory, drop and eat can be rebound in **Settings →
 Controls**: pick the row, press Enter, then press the new key. Backspace resets
 one row to its default. The table lives in `worlds/settings.cfg`.
 
+A gamepad works beside the keyboard and mouse: the left stick walks, the right
+stick looks, the left trigger mines and the right one builds. A jumps, B sprints,
+X eats, Y opens the inventory, the left bumper drops, Start pauses and Back
+shows the debug overlay; the d-pad steps through the hotbar and, in menus, moves
+the selection, with A accepting and B going back. The pad feeds the same actions
+as the keys, so a rebound control applies to both, and a resting stick does not
+drift thanks to a deadzone. `src/gamepad.c` decodes the pad without GLFW or GL,
+and the headless `gamepad` check covers the mapping.
+
 Each row of the world list shows a small seed-derived preview of the world, the
 realm it was last saved in and how long ago it was last played (`PLAYED 3 H
 AGO`, `NEVER PLAYED`). The stamp is written when a world is opened.

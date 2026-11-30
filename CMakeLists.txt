@@ -281,6 +281,13 @@ if(BUILD_TESTING)
     bfc_check(check_worldlist)
     add_test(NAME worldlist COMMAND check_worldlist)
 
+    add_executable(check_gamepad
+        ${BFC_ROOT}/tests/check_gamepad.c
+        ${BFC_ROOT}/src/gamepad.c
+    )
+    bfc_check(check_gamepad)
+    add_test(NAME gamepad COMMAND check_gamepad)
+
     add_executable(check_recipebook
         ${BFC_ROOT}/tests/check_recipebook.c
         ${BFC_ROOT}/src/recipebook.c
