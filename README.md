@@ -123,6 +123,17 @@ frame (a few chunks, inside a small share of the frame budget), so a backlog
 arrives over several frames instead of in one hitch. It is off by default, is
 not available on Windows, and keeps the synchronous path as the supported one.
 
+### Meshing edits
+
+Placing or breaking a block changes the faces of up to eight chunks: its own,
+the two below and above it in the same column, and the columns beside it.
+Meshing all of them inside the edit's frame is a visible hitch, so they are
+queued (deduplicated, so holding the button down on one spot does not pile up
+work) and a pump meshes a bounded few inside each frame's slice. The chunk you
+are editing always updates in the same frame, and a queue that ever fills up
+meshes at once instead of leaving stale geometry. The bookkeeping lives in
+`src/remesh.c` and is covered by the headless `remesh` check.
+
 On Windows, GLFW and GLEW are linked statically, so `blockforge.exe` runs on
 its own with no DLLs beside it. Every push to `main` builds the exe and a
 `blockforge-windows.zip` in the GitHub Actions workflow.

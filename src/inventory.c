@@ -524,10 +524,18 @@ bool recipe_craft(BgStack *slots, const BgRecipe *recipe, bool near_table, bool 
     if (!recipe_can_craft(slots, recipe, near_table, near_heat)) {
         return false;
     }
+    /* Spending the ingredients can free slots, so room for the output only
+     * exists once they are gone. Try the whole craft on a copy: a pack with no
+     * room for the result keeps its ingredients instead of eating them. */
+    BgStack trial[INVENTORY_SLOTS];
+    memcpy(trial, slots, sizeof(trial));
     for (int i = 0; i < recipe->input_count; ++i) {
-        inventory_remove(slots, recipe->inputs[i].item, (int)recipe->inputs[i].count);
+        inventory_remove(trial, recipe->inputs[i].item, (int)recipe->inputs[i].count);
     }
-    inventory_add(slots, recipe->output.item, (int)recipe->output.count);
+    if (!inventory_add(trial, recipe->output.item, (int)recipe->output.count)) {
+        return false;
+    }
+    memcpy(slots, trial, sizeof(trial));
     return true;
 }
 

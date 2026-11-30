@@ -120,6 +120,58 @@ int main(void) {
            "an empty pack has nothing to eat");
     expect(bg_hunger_best_food(NULL, INVENTORY_SLOTS) == BG_AIR, "a null pack is safe");
 
+    /* --- a full pack cannot eat the ingredients for nothing --- */
+    BgStack full[INVENTORY_SLOTS];
+    for (int i = 0; i < INVENTORY_SLOTS; ++i) {
+        full[i].item = BG_STONE;
+        full[i].count = MAX_STACK;
+        full[i].damage = 0;
+    }
+    /* Two planks come out of a full stack that keeps its slot, so four sticks
+     * have nowhere to land. The pack must keep the planks instead of
+     * swallowing them. */
+    full[0].item = BG_PLANKS;
+    const BgRecipe *sticks = recipe_for(BG_ITEM_STICK);
+    expect(sticks != NULL, "sticks have a recipe");
+    expect(recipe_can_craft(full, sticks, false, false), "the ingredients are all there");
+    expect(!recipe_craft(full, sticks, false, false), "a full pack refuses the craft");
+    expect(inventory_count(full, BG_PLANKS) == MAX_STACK, "the refused craft eats no planks");
+    expect(inventory_count(full, BG_ITEM_STICK) == 0, "the refused craft makes no sticks");
+
+    /* A slot freed by hand makes the same craft possible. */
+    full[INVENTORY_SLOTS - 1].item = BG_AIR;
+    full[INVENTORY_SLOTS - 1].count = 0;
+    expect(recipe_craft(full, sticks, false, false), "room for the output allows the craft");
+    expect(inventory_count(full, BG_PLANKS) == MAX_STACK - 2, "the planks are spent");
+    expect(inventory_count(full, BG_ITEM_STICK) == 4, "the sticks land in the free slot");
+
+    /* Ingredients that empty their own slot still work in a full pack. */
+    for (int i = 0; i < INVENTORY_SLOTS; ++i) {
+        full[i].item = BG_STONE;
+        full[i].count = MAX_STACK;
+        full[i].damage = 0;
+    }
+    full[0].item = BG_ITEM_MEAT;
+    full[0].count = 1;
+    expect(recipe_craft(full, cook, false, true), "the freed slot takes the meal");
+    expect(inventory_count(full, BG_ITEM_MEAT) == 0, "the meat was spent on the meal");
+    expect(inventory_count(full, BG_ITEM_SEARED_MEAT) == 1, "the meal is in the pack");
+
+    /* A failed craft with several inputs spends none of them. */
+    for (int i = 0; i < INVENTORY_SLOTS; ++i) {
+        full[i].item = BG_STONE;
+        full[i].count = MAX_STACK;
+        full[i].damage = 0;
+    }
+    full[0].item = BG_PLANKS;
+    full[1].item = BG_ITEM_STICK;
+    full[2].item = BG_ITEM_EMBER_SHARD;
+    expect(!recipe_craft(full, brazier, false, false), "no room for the brazier");
+    expect(inventory_count(full, BG_PLANKS) == MAX_STACK &&
+               inventory_count(full, BG_ITEM_STICK) == MAX_STACK &&
+               inventory_count(full, BG_ITEM_EMBER_SHARD) == MAX_STACK,
+           "a refused brazier spends no ingredient");
+
     if (failures == 0) {
         printf("recipes: all checks passed\n");
         return 0;

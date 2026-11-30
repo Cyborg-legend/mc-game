@@ -252,6 +252,13 @@ if(BUILD_TESTING)
     bfc_check(check_chunkbudget)
     add_test(NAME chunkbudget COMMAND check_chunkbudget)
 
+    add_executable(check_remesh
+        ${BFC_ROOT}/tests/check_remesh.c
+        ${BFC_ROOT}/src/remesh.c
+    )
+    bfc_check(check_remesh)
+    add_test(NAME remesh COMMAND check_remesh)
+
     add_executable(check_hunger
         ${BFC_ROOT}/tests/check_hunger.c
         ${BFC_ROOT}/src/hunger.c

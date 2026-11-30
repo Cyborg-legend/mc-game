@@ -7,6 +7,7 @@
 #include "interp.h"
 #include "framecap.h"
 #include "chunkbudget.h"
+#include "remesh.h"
 #include "uiscale.h"
 #include "windowsize.h"
 #include "worldmeta.h"
@@ -102,6 +103,9 @@ typedef struct App {
     uint64_t tracked[MAX_TRACKED_COLUMNS];
     size_t tracked_count;
     int last_cx, last_cz;
+    /* Chunks whose geometry went stale with the last edits; the pump below
+     * meshes a few of them per frame instead of all in the edit's frame. */
+    BgRemeshQueue remesh;
     bool travel_armed;
     BgMobWorld mobs;
     bool show_inventory;
@@ -1470,6 +1474,8 @@ static void begin_create(App *app) {
 static void reset_streaming(App *app) {
     app->tracked_count = 0;
     renderer_clear_chunks(&app->renderer);
+    /* The queued chunks belong to the world that just left the screen. */
+    bg_remesh_clear(&app->remesh);
     app->last_cx = 0x7FFFFFF;
     app->last_cz = 0x7FFFFFF;
 }
@@ -1676,17 +1682,22 @@ static void pump_generated_chunks(App *app) {
 #endif
 }
 
+/* Mesh one chunk and hand it to the renderer, replacing its old geometry. */
+static void upload_chunk_mesh(App *app, int cx, int cy, int cz) {
+    Chunk *chunk = world_chunk(&app->world, cx, cy, cz, false);
+    if (!chunk) {
+        return;
+    }
+    BgMesh mesh;
+    mesh_chunk(&app->world, chunk, &mesh);
+    renderer_upload_chunk(&app->renderer, chunk_key_of(cx, cy, cz), &mesh);
+    mesh_free(&mesh);
+}
+
 static void mesh_column(App *app, int cx, int cz) {
     const int rows = dimension_top(app->world.dimension) / CHUNK_SIZE;
     for (int cy = 0; cy < rows; ++cy) {
-        Chunk *chunk = world_chunk(&app->world, cx, cy, cz, false);
-        if (!chunk) {
-            continue;
-        }
-        BgMesh mesh;
-        mesh_chunk(&app->world, chunk, &mesh);
-        renderer_upload_chunk(&app->renderer, chunk_key_of(cx, cy, cz), &mesh);
-        mesh_free(&mesh);
+        upload_chunk_mesh(app, cx, cy, cz);
     }
 }
 
@@ -1745,48 +1756,50 @@ static void stream_around_player(App *app) {
     }
 }
 
+/* Queues one chunk; a full queue meshes it right away rather than leaving the
+ * edit invisible. */
+static void remesh_chunk(App *app, int cx, int cy, int cz) {
+    const BgRemeshKey key = { cx, cy, cz };
+    if (bg_remesh_add(&app->remesh, key) == BG_REMESH_FULL) {
+        upload_chunk_mesh(app, cx, cy, cz);
+    }
+}
+
 /* A block only changes faces in its own chunk and the neighbours touching it,
- * which is at most eight chunks rather than a full 3x3x3 sweep. */
+ * which is at most eight chunks rather than a full 3x3x3 sweep. They are
+ * queued rather than meshed here, so the edit costs one frame's slice. */
 static void remesh_near(App *app, int x, int y, int z) {
-    int chunk_x[8], chunk_y[8], chunk_z[8];
-    int count = 0;
     for (int dy = -1; dy <= 1; ++dy) {
         const int by = y + dy;
         if (by < 0 || by >= UNDERWORLD_TOP) {
             continue;
         }
+        const int cy = by >> 4;
         for (int dz = -1; dz <= 1; ++dz) {
+            const int cz = (z + dz) >> 4;
             for (int dx = -1; dx <= 1; ++dx) {
-                const int cx = (x + dx) >> 4;
-                const int cy = by >> 4;
-                const int cz = (z + dz) >> 4;
-                bool seen = false;
-                for (int i = 0; i < count; ++i) {
-                    if (chunk_x[i] == cx && chunk_y[i] == cy && chunk_z[i] == cz) {
-                        seen = true;
-                        break;
-                    }
-                }
-                if (!seen && count < 8) {
-                    chunk_x[count] = cx;
-                    chunk_y[count] = cy;
-                    chunk_z[count] = cz;
-                    count++;
-                }
+                remesh_chunk(app, (x + dx) >> 4, cy, cz);
             }
         }
     }
+}
 
-    for (int i = 0; i < count; ++i) {
-        Chunk *chunk = world_chunk(&app->world, chunk_x[i], chunk_y[i], chunk_z[i], false);
-        if (!chunk) {
-            continue;
-        }
-        BgMesh mesh;
-        mesh_chunk(&app->world, chunk, &mesh);
-        renderer_upload_chunk(&app->renderer, chunk_key_of(chunk_x[i], chunk_y[i], chunk_z[i]),
-                              &mesh);
-        mesh_free(&mesh);
+/* Spends a slice of this frame on the dirty chunks, oldest first. The first one
+ * always goes, so the block just edited shows up in the same frame. */
+static void pump_remesh(App *app) {
+    if (bg_remesh_count(&app->remesh) <= 0) {
+        return;
+    }
+    const int hz = app->vsync ? 0 : bg_framecap_hz(app->frame_cap);
+    const double target = hz > 0 ? 1.0 / (double)hz : 1.0 / 60.0;
+    const double limit = bg_chunkbudget_limit(target);
+    const double start = glfwGetTime();
+    BgRemeshKey key;
+    int meshed = 0;
+    while (bg_remesh_allow(glfwGetTime() - start, limit, meshed) &&
+           bg_remesh_take(&app->remesh, &key)) {
+        upload_chunk_mesh(app, key.cx, key.cy, key.cz);
+        ++meshed;
     }
 }
 
@@ -4451,6 +4464,7 @@ static void update_playing(App *app, float dt, GLFWwindow *window) {
         set_toast(app, "Autosaved.");
     }
 
+    pump_remesh(app);
     stream_around_player(app);
 
     const BlockId at_feet = world_get_block(&app->world, (int)floorf(app->player.x),
