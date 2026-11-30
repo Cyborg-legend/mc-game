@@ -1,0 +1,129 @@
+/* The cooked-food loop end to end: a brazier is built in the field, it is what
+ * turns meat into seared meat, and the cooked meal is genuinely better. All of
+ * it is plain inventory arithmetic, so it runs without a world or a window. */
+
+#include "bg.h"
+
+#include <stdio.h>
+
+static int failures = 0;
+
+static void expect(int condition, const char *what) {
+    if (!condition) {
+        printf("FAIL %s\n", what);
+        failures += 1;
+    }
+}
+
+static const BgRecipe *recipe_for(uint16_t output) {
+    for (int i = 0; i < recipe_count(); ++i) {
+        const BgRecipe *recipe = recipe_at(i);
+        if (recipe && recipe->output.item == output) {
+            return recipe;
+        }
+    }
+    return NULL;
+}
+
+int main(void) {
+    BgStack pack[INVENTORY_SLOTS];
+
+    const BgRecipe *brazier = recipe_for(BG_BRAZIER);
+    expect(brazier != NULL, "a brazier has a recipe");
+    expect(brazier && !brazier->needs_table && !brazier->needs_heat,
+           "a brazier is built in the field");
+    expect(brazier && brazier->output.count == 1, "one brazier per craft");
+
+    const BgRecipe *cook = recipe_for(BG_ITEM_SEARED_MEAT);
+    expect(cook != NULL, "seared meat has a recipe");
+    expect(cook && cook->needs_heat, "cooking needs a heat source");
+    expect(cook && !cook->needs_table, "cooking needs no crafting table");
+    expect(cook && cook->input_count == 1 && cook->inputs[0].item == BG_ITEM_MEAT &&
+               cook->inputs[0].count == 1,
+           "cooking takes one raw meat");
+
+    /* --- no fire, no cooking --- */
+    inventory_clear(pack);
+    inventory_add(pack, BG_ITEM_MEAT, 3);
+    expect(!recipe_can_craft(pack, cook, true, false), "no fire means no cooking");
+    expect(!recipe_craft(pack, cook, true, false), "the raw meat stays raw");
+    expect(inventory_count(pack, BG_ITEM_MEAT) == 3, "a refused cook consumes nothing");
+    expect(inventory_count(pack, BG_ITEM_SEARED_MEAT) == 0, "a refused cook makes nothing");
+
+    /* --- a fire cooks one meat at a time --- */
+    expect(recipe_craft(pack, cook, false, true), "a fire cooks the meat");
+    expect(inventory_count(pack, BG_ITEM_MEAT) == 2, "one raw meat was spent");
+    expect(inventory_count(pack, BG_ITEM_SEARED_MEAT) == 1, "one seared meat was made");
+    while (recipe_craft(pack, cook, false, true)) {
+    }
+    expect(inventory_count(pack, BG_ITEM_MEAT) == 0, "cooking keeps going until the meat runs out");
+    expect(inventory_count(pack, BG_ITEM_SEARED_MEAT) == 3, "every meat became a meal");
+    expect(!recipe_craft(pack, cook, false, true), "an empty pack cannot cook");
+
+    /* --- the brazier's own ingredients are spent whole --- */
+    inventory_clear(pack);
+    inventory_add(pack, BG_PLANKS, 2);
+    inventory_add(pack, BG_ITEM_STICK, 2);
+    inventory_add(pack, BG_ITEM_EMBER_SHARD, 1);
+    expect(recipe_can_craft(pack, brazier, false, false), "the field recipe is affordable");
+    expect(recipe_craft(pack, brazier, false, false), "the brazier is crafted");
+    expect(inventory_count(pack, BG_BRAZIER) == 1, "the brazier lands in the pack");
+    expect(inventory_count(pack, BG_PLANKS) == 0 && inventory_count(pack, BG_ITEM_STICK) == 0 &&
+               inventory_count(pack, BG_ITEM_EMBER_SHARD) == 0,
+           "the brazier's ingredients are consumed");
+    expect(!recipe_craft(pack, brazier, false, false), "a second brazier needs more materials");
+
+    /* --- table recipes still want their table --- */
+    const BgRecipe *wood_pick = recipe_for(BG_ITEM_WOOD_PICK);
+    expect(wood_pick != NULL && wood_pick->needs_table, "the wood pick wants a table");
+    inventory_clear(pack);
+    inventory_add(pack, BG_PLANKS, 3);
+    inventory_add(pack, BG_ITEM_STICK, 2);
+    expect(!recipe_can_craft(pack, wood_pick, false, true), "no table, no pick");
+    expect(recipe_can_craft(pack, wood_pick, true, false), "a table is enough");
+
+    /* --- and the cooked meal is better than the raw one --- */
+    float raw_food = 0.0f, raw_buffer = 0.0f;
+    float cooked_food = 0.0f, cooked_buffer = 0.0f;
+    expect(bg_hunger_food(BG_ITEM_MEAT, &raw_food, &raw_buffer), "meat is food");
+    expect(bg_hunger_food(BG_ITEM_SEARED_MEAT, &cooked_food, &cooked_buffer),
+           "seared meat is food");
+    expect(cooked_food > raw_food, "seared meat fills more of the bar");
+    expect(cooked_food + cooked_buffer > raw_food + raw_buffer,
+           "seared meat is worth more overall");
+    expect(!bg_hunger_food(BG_BRAZIER, NULL, NULL), "a brazier is not a meal");
+
+    BgHunger raw_meal;
+    BgHunger cooked_meal;
+    bg_hunger_init(&raw_meal);
+    bg_hunger_init(&cooked_meal);
+    raw_meal.level = 4.0f;
+    cooked_meal.level = 4.0f;
+    raw_meal.saturation = 0.0f;
+    cooked_meal.saturation = 0.0f;
+    expect(bg_hunger_eat(&raw_meal, BG_ITEM_MEAT), "raw meat can be eaten");
+    expect(bg_hunger_eat(&cooked_meal, BG_ITEM_SEARED_MEAT), "seared meat can be eaten");
+    expect(cooked_meal.level > raw_meal.level, "the cooked meal fills the bar further");
+
+    /* --- the eat key spends the best meal in the pack first --- */
+    BgStack mixed[INVENTORY_SLOTS];
+    inventory_clear(mixed);
+    inventory_add(mixed, BG_ITEM_MEAT, 4);
+    inventory_add(mixed, BG_ITEM_SEARED_MEAT, 1);
+    expect(bg_hunger_best_food(mixed, INVENTORY_SLOTS) == BG_ITEM_SEARED_MEAT,
+           "the pack offers the cooked meal first");
+    inventory_remove(mixed, BG_ITEM_SEARED_MEAT, 1);
+    expect(bg_hunger_best_food(mixed, INVENTORY_SLOTS) == BG_ITEM_MEAT,
+           "raw meat is next once the meal is gone");
+    inventory_clear(mixed);
+    expect(bg_hunger_best_food(mixed, INVENTORY_SLOTS) == BG_AIR,
+           "an empty pack has nothing to eat");
+    expect(bg_hunger_best_food(NULL, INVENTORY_SLOTS) == BG_AIR, "a null pack is safe");
+
+    if (failures == 0) {
+        printf("recipes: all checks passed\n");
+        return 0;
+    }
+    printf("recipes: %d check(s) failed\n", failures);
+    return 1;
+}

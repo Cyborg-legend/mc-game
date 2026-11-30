@@ -141,7 +141,7 @@ typedef struct {
     Pattern pattern;
 } TileDef;
 
-static const TileDef kTiles[45] = {
+static const TileDef kTiles[50] = {
     {   0,   0,   0,   0,   0,   0, PAT_UNUSED },      /* void */
     { 126, 126, 131,  86,  86,  92, PAT_COBBLE },      /* stone */
     { 120,  86,  58,  86,  60,  40, PAT_DIRT },        /* dirt */
@@ -181,10 +181,12 @@ static const TileDef kTiles[45] = {
     {   0,   0,   0,   0,   0,   0, PAT_UNUSED },
     {   0,   0,   0,   0,   0,   0, PAT_UNUSED },
     {   0,   0,   0,   0,   0,   0, PAT_UNUSED },
-    [41] = { 196, 148,  82, 255, 226, 150, PAT_FLAT },   /* torch */
-    [42] = { 150, 102,  54,  96,  62,  30, PAT_PLANKS }, /* chest side */
-    [43] = { 168, 122,  66,  96,  62,  30, PAT_GRID },   /* chest top */
-    [44] = { 110,  30,  24, 255, 190,  90, PAT_SWIRL }   /* cinder gate */
+    [44] = { 196, 148,  82, 255, 226, 150, PAT_FLAT },   /* torch */
+    [45] = { 150, 102,  54,  96,  62,  30, PAT_PLANKS }, /* chest side */
+    [46] = { 168, 122,  66,  96,  62,  30, PAT_GRID },   /* chest top */
+    [47] = { 110,  30,  24, 255, 190,  90, PAT_SWIRL },  /* cinder gate */
+    [48] = {  96,  88,  84, 220, 110,  44, PAT_CHUNKY }, /* brazier side */
+    [49] = { 110,  44,  22, 255, 186,  74, PAT_GLOW }    /* brazier coals */
 };
 
 static uint32_t pixel_hash(int tile, int px, int py) {
@@ -453,11 +455,11 @@ static unsigned char g_atlas_pixels[ATLAS_WIDTH * ATLAS_HEIGHT * 4];
 /* Items are not blocks, so they get their own 32x32 tiles: an 8x8 pixel-art
  * sprite scaled 4x with a transparent background the hotbar lets through. */
 #define ITEM_TILE_BASE 32
-#define ITEM_TILE_COUNT 9
+#define ITEM_TILE_COUNT 12
 
 /* Names a texture pack uses for each atlas tile. Kept beside the art tables so
  * a new block only has to add its row here to be paintable from a pack. */
-static const char *const kTileNames[45] = {
+static const char *const kTileNames[50] = {
     NULL,               /* void */
     "stone", "dirt", "grass_top", "grass_side", "wood_side", "wood_top",
     "leaves", "sand", "water", "bedrock", "planks", "sticks", "crafting_top",
@@ -474,10 +476,15 @@ static const char *const kTileNames[45] = {
     [ITEM_TILE_BASE + 6] = "item_ember_pickaxe",
     [ITEM_TILE_BASE + 7] = "item_rift_key",
     [ITEM_TILE_BASE + 8] = "item_emberheart",
-    [41] = "torch",
-    [42] = "chest_side",
-    [43] = "chest_top",
-    [44] = "cinder_gate"
+    [ITEM_TILE_BASE + 9] = "item_cinder_core",
+    [ITEM_TILE_BASE + 10] = "item_sovereign_pickaxe",
+    [ITEM_TILE_BASE + 11] = "item_seared_meat",
+    [44] = "torch",
+    [45] = "chest_side",
+    [46] = "chest_top",
+    [47] = "cinder_gate",
+    [48] = "brazier_side",
+    [49] = "brazier_top"
 };
 
 typedef struct {
@@ -530,6 +537,21 @@ static const ItemArt kItemArt[ITEM_TILE_COUNT] = {
         { "..1..1..", ".121121.", "12222221", "12333221",
           ".123321.", "..1331..", "...11...", "........" },
         { {  86,  28,  10 }, { 222, 100,  30 }, { 255, 214, 120 }, { 255, 160,  60 } }
+    },
+    {   /* cinder core */
+        { "..1111..", ".122221.", ".133331.", ".134431.",
+          ".133331.", ".122221.", "..1111..", "........" },
+        { {  70,  24,  12 }, { 214,  84,  26 }, { 255, 188,  76 }, { 255, 236, 190 } }
+    },
+    {   /* sovereign pickaxe */
+        { "..1221..", ".1....21", "12..11.2", "...33...",
+          "...34...", "...34...", "...34...", "...34..." },
+        { { 196, 150,  52 }, { 255, 228, 140 }, { 108,  80,  46 }, { 176, 128,  60 } }
+    },
+    {   /* seared meat */
+        { "..111...", ".12421..", ".122221.", ".122221.",
+          "..12221.", ".3321...", "333.....", "33......" },
+        { {  96,  44,  22 }, { 168,  84,  36 }, { 244, 214, 148 }, { 226, 150,  84 } }
     }
 };
 
@@ -575,7 +597,7 @@ static GLuint build_atlas(void) {
 
     const int tile_count = (int)(sizeof(kTiles) / sizeof(kTiles[0]));
     for (int tile = 0; tile < tile_count; ++tile) {
-        /* 32..40 belong to the item sprites painted below. */
+        /* 32..43 belong to the item sprites painted below. */
         if (tile >= ITEM_TILE_BASE && tile < ITEM_TILE_BASE + ITEM_TILE_COUNT) {
             continue;
         }
@@ -1379,6 +1401,9 @@ void item_color(uint16_t item, float rgb[3]) {
             break;
         case BG_ITEM_SOVEREIGN_PICK:
             rgb[0] = 0.95f; rgb[1] = 0.74f; rgb[2] = 0.28f;
+            break;
+        case BG_ITEM_SEARED_MEAT:
+            rgb[0] = 0.72f; rgb[1] = 0.42f; rgb[2] = 0.22f;
             break;
         default:
             rgb[0] = 0.30f; rgb[1] = 0.30f; rgb[2] = 0.32f;

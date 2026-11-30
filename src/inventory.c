@@ -11,7 +11,8 @@ static const char *const kBlockNames[BG_BLOCK_COUNT] = {
     "Bedrock", "Planks", "Sticks", "Crafting Table", "Brick", "Emberstone",
     "Ashsoil", "Lumenstone", "Magma", "Voidstone", "Cinderbrick", "Pale Quartz",
     "Crimson Wood", "Bloodleaves", "Emberlode", "Ironlode", "Rift Portal",
-    "Glowmoss", "Cinderstone", "Ashblock", "Torch", "Chest", "Cinder Gate"
+    "Glowmoss", "Cinderstone", "Ashblock", "Torch", "Chest", "Cinder Gate",
+    "Brazier"
 };
 
 const char *item_name(uint16_t item) {
@@ -30,6 +31,7 @@ const char *item_name(uint16_t item) {
         case BG_ITEM_EMBERHEART:  return "Emberheart";
         case BG_ITEM_CINDER_CORE: return "Cinder Core";
         case BG_ITEM_SOVEREIGN_PICK: return "Sovereign Pick";
+        case BG_ITEM_SEARED_MEAT: return "Seared Meat";
         default:                  return "Unknown";
     }
 }
@@ -151,6 +153,7 @@ float block_hardness(BlockId block) {
         case BG_STICKS:
         case BG_CRAFTING_TABLE:
         case BG_CHEST:
+        case BG_BRAZIER:
             return 1.00f;
         case BG_BRICK:
             return 1.10f;
@@ -417,69 +420,79 @@ bool inventory_remove(BgStack *slots, uint16_t item, int count) {
 static const BgRecipe kRecipes[] = {
     {
         { { BG_WOOD, 1 } }, 1,
-        { BG_PLANKS, 4, 0 }, false
+        { BG_PLANKS, 4, 0 }, false, false
     },
     {
         { { BG_PLANKS, 2 } }, 1,
-        { BG_ITEM_STICK, 4, 0 }, false
+        { BG_ITEM_STICK, 4, 0 }, false, false
     },
     {
         { { BG_PLANKS, 4 } }, 1,
-        { BG_CRAFTING_TABLE, 1, 0 }, false
+        { BG_CRAFTING_TABLE, 1, 0 }, false, false
     },
     {
         { { BG_STONE, 4 } }, 1,
-        { BG_BRICK, 4, 0 }, false
+        { BG_BRICK, 4, 0 }, false, false
     },
     {
         { { BG_ITEM_ASH_DUST, 2 }, { BG_STONE, 2 } }, 2,
-        { BG_ASHBLOCK, 2, 0 }, false
+        { BG_ASHBLOCK, 2, 0 }, false, false
     },
     {
         { { BG_ITEM_EMBER_SHARD, 2 }, { BG_STONE, 3 } }, 2,
-        { BG_LUMENSTONE, 2, 0 }, true
+        { BG_LUMENSTONE, 2, 0 }, true, false
     },
     {
         { { BG_ITEM_EMBER_SHARD, 1 }, { BG_ITEM_ASH_DUST, 2 } }, 2,
-        { BG_CINDERBRICK, 2, 0 }, true
+        { BG_CINDERBRICK, 2, 0 }, true, false
     },
     {
         { { BG_ITEM_EMBER_SHARD, 4 } }, 1,
-        { BG_VOIDSTONE, 2, 0 }, true
+        { BG_VOIDSTONE, 2, 0 }, true, false
     },
     {
         { { BG_ITEM_MEAT, 2 }, { BG_ITEM_ASH_DUST, 1 } }, 2,
-        { BG_GLOWMOSS, 1, 0 }, true
+        { BG_GLOWMOSS, 1, 0 }, true, false
     },
     {
         { { BG_PLANKS, 3 }, { BG_ITEM_STICK, 2 } }, 2,
-        { BG_ITEM_WOOD_PICK, 1, 0 }, true
+        { BG_ITEM_WOOD_PICK, 1, 0 }, true, false
     },
     {
         { { BG_STONE, 3 }, { BG_ITEM_STICK, 2 } }, 2,
-        { BG_ITEM_STONE_PICK, 1, 0 }, true
+        { BG_ITEM_STONE_PICK, 1, 0 }, true, false
     },
     {
         { { BG_ITEM_EMBER_SHARD, 3 }, { BG_ITEM_STICK, 2 } }, 2,
-        { BG_ITEM_EMBER_PICK, 1, 0 }, true
+        { BG_ITEM_EMBER_PICK, 1, 0 }, true, false
     },
     {
         { { BG_ITEM_STICK, 1 }, { BG_ITEM_EMBER_SHARD, 1 } }, 2,
-        { BG_TORCH, 4, 0 }, false
+        { BG_TORCH, 4, 0 }, false, false
+    },
+    /* A brazier is built in the field, then it is the fire that cooks. Three
+     * planks and two sticks around one ember shard. */
+    {
+        { { BG_PLANKS, 2 }, { BG_ITEM_STICK, 2 }, { BG_ITEM_EMBER_SHARD, 1 } }, 3,
+        { BG_BRAZIER, 1, 0 }, false, false
+    },
+    {
+        { { BG_ITEM_MEAT, 1 } }, 1,
+        { BG_ITEM_SEARED_MEAT, 1, 0 }, false, true
     },
     {
         { { BG_PLANKS, 8 } }, 1,
-        { BG_CHEST, 1, 0 }, false
+        { BG_CHEST, 1, 0 }, false, false
     },
     {
         { { BG_ITEM_EMBER_SHARD, 3 }, { BG_ITEM_ASH_DUST, 2 } }, 2,
-        { BG_ITEM_RIFT_KEY, 1, 0 }, true
+        { BG_ITEM_RIFT_KEY, 1, 0 }, true, false
     },
     /* The boss's trophy is the only way to this tier, so the Sovereign's
      * drop opens real play instead of just topping up a stock. */
     {
         { { BG_ITEM_CINDER_CORE, 1 }, { BG_ITEM_EMBER_SHARD, 3 }, { BG_ITEM_STICK, 2 } }, 3,
-        { BG_ITEM_SOVEREIGN_PICK, 1, 0 }, true
+        { BG_ITEM_SOVEREIGN_PICK, 1, 0 }, true, false
     }
 };
 
@@ -494,8 +507,9 @@ const BgRecipe *recipe_at(int index) {
     return &kRecipes[index];
 }
 
-bool recipe_can_craft(const BgStack *slots, const BgRecipe *recipe, bool near_table) {
-    if (!recipe || (recipe->needs_table && !near_table)) {
+bool recipe_can_craft(const BgStack *slots, const BgRecipe *recipe, bool near_table,
+                      bool near_heat) {
+    if (!recipe || (recipe->needs_table && !near_table) || (recipe->needs_heat && !near_heat)) {
         return false;
     }
     for (int i = 0; i < recipe->input_count; ++i) {
@@ -506,8 +520,8 @@ bool recipe_can_craft(const BgStack *slots, const BgRecipe *recipe, bool near_ta
     return true;
 }
 
-bool recipe_craft(BgStack *slots, const BgRecipe *recipe, bool near_table) {
-    if (!recipe_can_craft(slots, recipe, near_table)) {
+bool recipe_craft(BgStack *slots, const BgRecipe *recipe, bool near_table, bool near_heat) {
+    if (!recipe_can_craft(slots, recipe, near_table, near_heat)) {
         return false;
     }
     for (int i = 0; i < recipe->input_count; ++i) {
@@ -517,18 +531,28 @@ bool recipe_craft(BgStack *slots, const BgRecipe *recipe, bool near_table) {
     return true;
 }
 
-bool player_near_table(const World *world, const BgPlayer *player) {
+/* Anything within a few blocks of the player's waist. */
+static bool block_in_reach(const World *world, const BgPlayer *player, BlockId wanted) {
     const int px = (int)(player->x + 0.5f);
     const int py = (int)(player->y + 0.5f);
     const int pz = (int)(player->z + 0.5f);
     for (int dy = -2; dy <= 2; ++dy) {
         for (int dz = -4; dz <= 4; ++dz) {
             for (int dx = -4; dx <= 4; ++dx) {
-                if (world_get_block(world, px + dx, py + dy, pz + dz) == BG_CRAFTING_TABLE) {
+                if (world_get_block(world, px + dx, py + dy, pz + dz) == wanted) {
                     return true;
                 }
             }
         }
     }
     return false;
+}
+
+bool player_near_table(const World *world, const BgPlayer *player) {
+    return block_in_reach(world, player, BG_CRAFTING_TABLE);
+}
+
+bool player_near_heat(const World *world, const BgPlayer *player) {
+    return block_in_reach(world, player, BG_BRAZIER) ||
+           block_in_reach(world, player, BG_MAGMA);
 }

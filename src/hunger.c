@@ -27,16 +27,51 @@ void bg_hunger_init(BgHunger *hunger) {
 }
 
 bool bg_hunger_food(uint16_t item, float *nutrition, float *saturation) {
-    if (item != BG_ITEM_MEAT) {
-        return false;
+    float food = 0.0f;
+    float buffer = 0.0f;
+    switch (item) {
+        case BG_ITEM_MEAT:
+            food = 6.0f;
+            buffer = 4.0f;
+            break;
+        case BG_ITEM_SEARED_MEAT:
+            /* Cooking roughly doubles the meal, which is what makes a brazier
+             * worth building instead of eating straight off the grazer. */
+            food = 9.0f;
+            buffer = 6.0f;
+            break;
+        default:
+            return false;
     }
     if (nutrition) {
-        *nutrition = 6.0f;
+        *nutrition = food;
     }
     if (saturation) {
-        *saturation = 4.0f;
+        *saturation = buffer;
     }
     return true;
+}
+
+uint16_t bg_hunger_best_food(const BgStack *slots, int slot_count) {
+    uint16_t best = BG_AIR;
+    float best_food = 0.0f;
+    if (!slots || slot_count <= 0) {
+        return best;
+    }
+    for (int i = 0; i < slot_count; ++i) {
+        if (slots[i].count == 0) {
+            continue;
+        }
+        float food = 0.0f;
+        if (!bg_hunger_food(slots[i].item, &food, NULL)) {
+            continue;
+        }
+        if (food > best_food) {
+            best_food = food;
+            best = slots[i].item;
+        }
+    }
+    return best;
 }
 
 bool bg_hunger_can_eat(const BgHunger *hunger) {

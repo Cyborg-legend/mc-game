@@ -58,6 +58,9 @@ typedef enum {
     BG_TORCH,
     BG_CHEST,
     BG_CINDER_GATE,
+    /* Appended after the gate so the ids stored in existing saves keep their
+     * meaning. A lit brazier is a heat source and gives off light. */
+    BG_BRAZIER,
     BG_BLOCK_COUNT
 } BlockId;
 
@@ -235,6 +238,7 @@ typedef enum {
      * meaning what they meant. */
     BG_ITEM_CINDER_CORE,
     BG_ITEM_SOVEREIGN_PICK,
+    BG_ITEM_SEARED_MEAT,
     BG_ITEM_COUNT
 } ItemId;
 
@@ -308,12 +312,15 @@ typedef struct BgRecipe {
     int input_count;
     BgStack output;
     bool needs_table;
+    /* Cooking: refuses unless a brazier or magma is in reach. */
+    bool needs_heat;
 } BgRecipe;
 
 int recipe_count(void);
 const BgRecipe *recipe_at(int index);
-bool recipe_can_craft(const BgStack *slots, const BgRecipe *recipe, bool near_table);
-bool recipe_craft(BgStack *slots, const BgRecipe *recipe, bool near_table);
+bool recipe_can_craft(const BgStack *slots, const BgRecipe *recipe, bool near_table,
+                      bool near_heat);
+bool recipe_craft(BgStack *slots, const BgRecipe *recipe, bool near_table, bool near_heat);
 
 /* ---- Mob ------------------------------------------------------------- */
 
@@ -459,6 +466,8 @@ struct BgPlayer {
 };
 
 bool player_near_table(const World *world, const BgPlayer *player);
+/* A lit brazier or a magma pool is a cooking fire; a torch is not. */
+bool player_near_heat(const World *world, const BgPlayer *player);
 void player_init(BgPlayer *player);
 void player_update(BgPlayer *player, float dt, const BgInput *input,
                    const BgBindings *bindings, const World *world);

@@ -29,7 +29,7 @@ finally pays out something to play with.
 | `1`–`9`, mouse wheel | Choose a hotbar slot |
 | `E` | Inventory and crafting (rebindable) |
 | `Q` | Drop the selected item (rebindable) |
-| `F` | Eat meat to refill the hunger bar (rebindable) |
+| `F` | Eat the best food in the pack (cooked before raw) to refill the hunger bar (rebindable) |
 | `T` | Sort the open chest, or your pack |
 | Shift + click | Move a whole stack between the chest and your pack |
 | `F2` | Save a screenshot to `screenshots/` |
@@ -63,6 +63,14 @@ every three seconds, and each point spends food. Sprinting stops with six
 points left, an empty bar slowly starves you, and the drumsticks turn red
 before that. The bar is shown in the inventory screen too, and the debug overlay
 prints the exact value.
+
+Raw meat is the plain meal. Two planks, two sticks and an ember shard make a
+**brazier**, which is built without a table and gives off light. With a brazier
+(or a magma pool) within a few blocks, the inventory shows the **Seared Meat**
+recipe with a `[FIRE]` tag: one meat becomes one seared meat, worth nine points
+and six points of saturation instead of six and four. `F` always spends the
+seared meat first, so cooking is what keeps a long trip fed. A torch is light,
+not heat, so it cannot cook.
 
 Losing window focus pauses the game and writes the world out, so alt-tabbing
 is always safe.
@@ -166,10 +174,11 @@ File names are case-insensitive. The tile names are the block faces
 `brick`, `emberstone`, `ashsoil`, `lumenstone`, `magma`, `voidstone`,
 `cinderbrick`, `pale_quartz`, `crimson_side`, `crimson_top`, `bloodleaves`,
 `emberlode`, `ironlode`, `rift_portal`, `glowmoss`, `cinderstone`, `ashblock`,
-`torch`, `chest_side`, `chest_top`, `cinder_gate`) and the items
-(`item_stick`, `item_ember_shard`, `item_ash_dust`, `item_meat`,
-`item_wood_pickaxe`, `item_stone_pickaxe`, `item_ember_pickaxe`,
-`item_rift_key`, `item_emberheart`).
+`torch`, `chest_side`, `chest_top`, `cinder_gate`, `brazier_side`,
+`brazier_top`) and the items (`item_stick`, `item_ember_shard`,
+`item_ash_dust`, `item_meat`, `item_wood_pickaxe`, `item_stone_pickaxe`,
+`item_ember_pickaxe`, `item_rift_key`, `item_emberheart`,
+`item_cinder_core`, `item_sovereign_pickaxe`, `item_seared_meat`).
 
 A pack may also ship `atlas.png` (or `.bmp`) at exactly 512x512, which replaces
 the whole atlas at once. Any size works for a single tile; the image is scaled

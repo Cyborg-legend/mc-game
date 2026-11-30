@@ -1,5 +1,7 @@
 #include "bg.h"
 
+#include "chunkcodec.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -81,54 +83,34 @@ static bool read_legacy_inventory(FILE *file, BgStack *slots) {
 /* -------------------------------------------------------------- chunks */
 
 /* Chunks are mostly one block repeated, so v3 stores runs of identical ids
- * instead of 4096 raw bytes. */
+ * instead of 4096 raw bytes. The runs are built in a buffer first (see
+ * chunkcodec.c), so a whole chunk leaves the process in one fwrite instead of
+ * two per run. */
 static void write_chunk(FILE *file, const Chunk *chunk) {
-    uint32_t runs = 0;
-    for (int i = 0; i < CHUNK_VOLUME; ++i) {
-        if (i == 0 || chunk->blocks[i] != chunk->blocks[i - 1]) {
-            runs++;
-        }
-    }
-    fwrite(&runs, sizeof(runs), 1, file);
-    for (int i = 0; i < CHUNK_VOLUME;) {
-        const uint8_t block = (uint8_t)chunk->blocks[i];
-        int run = 1;
-        while (i + run < CHUNK_VOLUME && chunk->blocks[i + run] == chunk->blocks[i]) {
-            run++;
-        }
-        const uint16_t count = (uint16_t)run;
-        fwrite(&count, sizeof(count), 1, file);
-        fwrite(&block, sizeof(block), 1, file);
-        i += run;
+    static unsigned char encoded[BG_CHUNK_ENCODE_MAX];
+    const size_t size = bg_chunk_encode(chunk->blocks, CHUNK_VOLUME, encoded, sizeof(encoded));
+    if (size > 0) {
+        fwrite(encoded, 1, size, file);
     }
 }
 
 static bool read_chunk(FILE *file, uint32_t version, Chunk *chunk) {
     if (version >= 3u) {
+        unsigned char encoded[BG_CHUNK_ENCODE_MAX];
+        if (fread(encoded, 1, 4, file) != 4) {
+            return false;
+        }
         uint32_t runs = 0;
-        if (fread(&runs, sizeof(runs), 1, file) != 1 || runs > CHUNK_VOLUME) {
+        memcpy(&runs, encoded, sizeof(runs));
+        if (runs == 0 || runs > CHUNK_VOLUME) {
             return false;
         }
-        int filled = 0;
-        for (uint32_t i = 0; i < runs; ++i) {
-            uint16_t count = 0;
-            uint8_t block = 0;
-            if (fread(&count, sizeof(count), 1, file) != 1 ||
-                fread(&block, sizeof(block), 1, file) != 1) {
-                return false;
-            }
-            if (count == 0 || filled + (int)count > CHUNK_VOLUME ||
-                block >= BG_BLOCK_COUNT) {
-                return false;
-            }
-            for (int n = 0; n < (int)count; ++n) {
-                chunk->blocks[filled++] = (BlockId)block;
-            }
-        }
-        if (filled != CHUNK_VOLUME) {
+        /* One read per chunk rather than three per run. */
+        const size_t size = 4 + (size_t)runs * 3u;
+        if (fread(encoded + 4, 1, size - 4, file) != size - 4) {
             return false;
         }
-        return true;
+        return bg_chunk_decode(encoded, size, chunk->blocks, CHUNK_VOLUME);
     }
 
     return fread(chunk->blocks, 1, sizeof(chunk->blocks), file) == sizeof(chunk->blocks);
@@ -145,6 +127,9 @@ bool save_world(const char *path, const World *world, const BgPlayer *player) {
     if (!file) {
         return false;
     }
+    /* A large save is hundreds of chunks; one big buffer keeps the write
+     * syscalls proportional to the file, not to its runs. */
+    (void)setvbuf(file, NULL, _IOFBF, 1u << 18);
 
     const uint32_t magic = SAVE_MAGIC;
     const uint32_t version = SAVE_VERSION;
@@ -245,6 +230,7 @@ static bool load_world_file(const char *path, World *world, BgPlayer *player) {
     if (!file) {
         return false;
     }
+    (void)setvbuf(file, NULL, _IOFBF, 1u << 18);
 
     uint32_t magic = 0;
     uint32_t version = 0;

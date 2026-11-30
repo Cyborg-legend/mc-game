@@ -259,6 +259,22 @@ if(BUILD_TESTING)
     bfc_check(check_hunger)
     add_test(NAME hunger COMMAND check_hunger)
 
+    add_executable(check_recipes
+        ${BFC_ROOT}/tests/check_recipes.c
+        ${BFC_ROOT}/src/inventory.c
+        ${BFC_ROOT}/src/hunger.c
+        ${BFC_ROOT}/src/world.c
+    )
+    bfc_check(check_recipes)
+    add_test(NAME recipes COMMAND check_recipes)
+
+    add_executable(check_chunkcodec
+        ${BFC_ROOT}/tests/check_chunkcodec.c
+        ${BFC_ROOT}/src/chunkcodec.c
+    )
+    bfc_check(check_chunkcodec)
+    add_test(NAME chunkcodec COMMAND check_chunkcodec)
+
     add_executable(check_chunkqueue ${BFC_ROOT}/tests/check_chunkqueue.c)
     bfc_check(check_chunkqueue)
     target_link_libraries(check_chunkqueue PRIVATE blockforge_chunkqueue)

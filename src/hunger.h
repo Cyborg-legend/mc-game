@@ -4,6 +4,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* bg.h defines the full type; the food scan only needs its name here. */
+struct BgStack;
+
 /* The hunger bar is ten drumsticks, two points each. Eating fills it, work
  * empties it: first the hidden saturation buffer, then the bar itself. Food
  * never heals directly any more; it pays for the slow regeneration that only
@@ -50,6 +53,10 @@ void bg_hunger_init(BgHunger *hunger);
 
 /* Nutrition and saturation a food restores; false for anything inedible. */
 bool bg_hunger_food(uint16_t item, float *nutrition, float *saturation);
+
+/* The most filling food in the pack, BG_AIR when it holds none. Cooked meals
+ * outrank raw ones so a single eat key always spends the better meal. */
+uint16_t bg_hunger_best_food(const struct BgStack *slots, int slot_count);
 
 bool bg_hunger_can_eat(const BgHunger *hunger);
 

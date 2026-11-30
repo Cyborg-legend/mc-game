@@ -420,6 +420,7 @@ static bool light_opaque(BlockId block) {
 int block_light_emit(BlockId block) {
     switch (block) {
         case BG_TORCH:      return 14;
+        case BG_BRAZIER:    return 13;
         case BG_LUMENSTONE: return 14;
         case BG_CINDER_GATE: return 13;
         case BG_PORTAL:     return 12;
@@ -1245,8 +1246,9 @@ enum {
     TILE_PALE_QUARTZ, TILE_CRIMSON_SIDE, TILE_CRIMSON_TOP, TILE_BLOODLEAVES,
     TILE_EMBERLODE, TILE_IRONLODE, TILE_PORTAL, TILE_GLOWMOSS, TILE_CINDERSTONE,
     TILE_ASHBLOCK,
-    /* The nine item sprites fill 32..40, so the later blocks start at 41. */
-    TILE_TORCH = 41, TILE_CHEST_SIDE, TILE_CHEST_TOP, TILE_CINDER_GATE
+    /* The twelve item sprites fill 32..43, so the later blocks start at 44. */
+    TILE_TORCH = 44, TILE_CHEST_SIDE, TILE_CHEST_TOP, TILE_CINDER_GATE,
+    TILE_BRAZIER_SIDE, TILE_BRAZIER_TOP
 };
 
 int block_tile(BlockId block, int face) {
@@ -1284,6 +1286,7 @@ int block_tile(BlockId block, int face) {
         case BG_TORCH:          return TILE_TORCH;
         case BG_CHEST:          return top ? TILE_CHEST_TOP : TILE_CHEST_SIDE;
         case BG_CINDER_GATE:    return TILE_CINDER_GATE;
+        case BG_BRAZIER:        return top ? TILE_BRAZIER_TOP : TILE_BRAZIER_SIDE;
         default:                return TILE_STONE;
     }
 }

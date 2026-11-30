@@ -2769,7 +2769,10 @@ static void recipe_line(const BgRecipe *recipe, char *out, size_t size) {
                                  item_name(recipe->inputs[i].item));
     }
     if (recipe->needs_table && used + 8 < size) {
-        snprintf(out + used, size - used, "  [TABLE]");
+        used += (size_t)snprintf(out + used, size - used, "  [TABLE]");
+    }
+    if (recipe->needs_heat && used + 7 < size) {
+        snprintf(out + used, size - used, "  [FIRE]");
     }
 }
 
@@ -2905,6 +2908,7 @@ static void render_inventory(App *app) {
     const float text_color[4] = { 0.90f, 0.92f, 0.96f, 1.0f };
     const float muted[4] = { 0.60f, 0.64f, 0.72f, 1.0f };
     const bool near_table = player_near_table(&app->world, &app->player);
+    const bool near_heat = player_near_heat(&app->world, &app->player);
 
     const float border[4] = { 0.04f, 0.04f, 0.05f, 0.95f };
     ui_rect(&ui, panel.x - 4.0f, panel.y - 4.0f, panel.w + 8.0f, panel.h + 8.0f, border);
@@ -2998,7 +3002,7 @@ static void render_inventory(App *app) {
             continue;
         }
         const UiRect r = inventory_row_rect(app, i);
-        const bool can = recipe_can_craft(app->player.inventory, recipe, near_table);
+        const bool can = recipe_can_craft(app->player.inventory, recipe, near_table, near_heat);
         const bool selected = (i == app->craft_choice);
 
         if (selected) {
@@ -3056,6 +3060,7 @@ static void render_inventory(App *app) {
 
 static void craft_selected(App *app) {
     const bool near_table = player_near_table(&app->world, &app->player);
+    const bool near_heat = player_near_heat(&app->world, &app->player);
     const BgRecipe *recipe = recipe_at(app->craft_choice);
     if (!recipe) {
         return;
@@ -3064,13 +3069,18 @@ static void craft_selected(App *app) {
         set_toast(app, "You need a crafting table nearby.");
         return;
     }
-    if (!recipe_can_craft(app->player.inventory, recipe, near_table)) {
+    if (recipe->needs_heat && !near_heat) {
+        set_toast(app, "You need a fire nearby: place a brazier.");
+        return;
+    }
+    if (!recipe_can_craft(app->player.inventory, recipe, near_table, near_heat)) {
         set_toast(app, "Not enough materials.");
         return;
     }
-    recipe_craft(app->player.inventory, recipe, near_table);
+    recipe_craft(app->player.inventory, recipe, near_table, near_heat);
     char message[96];
-    snprintf(message, sizeof(message), "Crafted %s X%d", item_name(recipe->output.item),
+    snprintf(message, sizeof(message), "%s %s X%d",
+             recipe->needs_heat ? "Cooked" : "Crafted", item_name(recipe->output.item),
              (int)recipe->output.count);
     set_toast(app, message);
 }
@@ -4412,12 +4422,16 @@ static void update_playing(App *app, float dt, GLFWwindow *window) {
     }
 
     if (action_pressed(app, BG_ACTION_EAT)) {
+        /* Cooked meals are eaten before raw ones, so a full pack still spends
+         * its best food instead of chewing through the meat first. */
+        const uint16_t food = bg_hunger_best_food(app->player.inventory, INVENTORY_SLOTS);
         if (!bg_hunger_can_eat(&app->player.hunger)) {
             set_toast(app, "Not hungry.");
-        } else if (inventory_count(app->player.inventory, BG_ITEM_MEAT) > 0 &&
-                   bg_hunger_eat(&app->player.hunger, BG_ITEM_MEAT)) {
-            inventory_remove(app->player.inventory, BG_ITEM_MEAT, 1);
-            set_toast(app, "Ate meat.");
+        } else if (food != BG_AIR && bg_hunger_eat(&app->player.hunger, food)) {
+            inventory_remove(app->player.inventory, food, 1);
+            char message[64];
+            snprintf(message, sizeof(message), "Ate %s.", item_name(food));
+            set_toast(app, message);
         } else {
             set_toast(app, "Nothing to eat.");
         }

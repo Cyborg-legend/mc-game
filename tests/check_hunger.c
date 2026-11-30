@@ -59,6 +59,8 @@ int main(void) {
     float saturation = 0.0f;
     expect(bg_hunger_food(BG_ITEM_MEAT, &nutrition, &saturation), "meat is food");
     expect(nearly(nutrition, 6.0f) && nearly(saturation, 4.0f), "meat values match");
+    expect(bg_hunger_food(BG_ITEM_SEARED_MEAT, &nutrition, &saturation), "seared meat is food");
+    expect(nearly(nutrition, 9.0f) && nearly(saturation, 6.0f), "seared meat values match");
 
     hunger.level = 12.0f;
     expect(bg_hunger_sprint_allowed(&hunger), "a fed player can sprint");
@@ -123,6 +125,24 @@ int main(void) {
     expect(bg_hunger_icon_columns(&hunger, 0) >= 1, "a sliver still shows");
     expect(bg_hunger_icon_columns(&hunger, -1) == 0, "no negative icons");
     expect(bg_hunger_icon_columns(&hunger, BG_HUNGER_ICONS) == 0, "no past-the-end icons");
+
+    /* The pack hands out its most filling food, cooked before raw. */
+    BgStack pack[3];
+    pack[0].item = BG_ITEM_MEAT;
+    pack[0].count = 2;
+    pack[0].damage = 0;
+    pack[1].item = BG_ITEM_SEARED_MEAT;
+    pack[1].count = 1;
+    pack[1].damage = 0;
+    pack[2].item = BG_AIR;
+    pack[2].count = 0;
+    pack[2].damage = 0;
+    expect(bg_hunger_best_food(pack, 3) == BG_ITEM_SEARED_MEAT, "cooked food comes first");
+    pack[1].count = 0;
+    expect(bg_hunger_best_food(pack, 3) == BG_ITEM_MEAT, "raw meat is the next choice");
+    pack[0].count = 0;
+    expect(bg_hunger_best_food(pack, 3) == BG_AIR, "an empty pack offers nothing");
+    expect(bg_hunger_best_food(NULL, 3) == BG_AIR, "a null pack is safe");
 
     bg_hunger_exhaust(NULL, 5.0f);
     expect(!bg_hunger_eat(NULL, BG_ITEM_MEAT), "null hunger is safe");
