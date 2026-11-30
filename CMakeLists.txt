@@ -288,6 +288,23 @@ if(BUILD_TESTING)
     bfc_check(check_gamepad)
     add_test(NAME gamepad COMMAND check_gamepad)
 
+    add_executable(check_volume
+        ${BFC_ROOT}/tests/check_volume.c
+        ${BFC_ROOT}/src/volume.c
+    )
+    bfc_check(check_volume)
+    add_test(NAME volume COMMAND check_volume)
+
+    add_executable(check_worldgen
+        ${BFC_ROOT}/tests/check_worldgen.c
+        ${BFC_ROOT}/src/world.c
+        ${BFC_ROOT}/src/inventory.c
+        ${BFC_ROOT}/src/hunger.c
+        ${BFC_ROOT}/src/water.c
+    )
+    bfc_check(check_worldgen)
+    add_test(NAME worldgen COMMAND check_worldgen)
+
     add_executable(check_recipebook
         ${BFC_ROOT}/tests/check_recipebook.c
         ${BFC_ROOT}/src/recipebook.c

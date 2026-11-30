@@ -61,6 +61,19 @@ the choice is saved with the settings. Naming keeps rows apart: a copy becomes
 name another world already uses is refused. `src/worldlist.c` holds the orders
 and the naming rules, and the headless `worldlist` check covers them.
 
+Terrain is a pure function of the seed: `world_generate_chunk_blocks` reads
+nothing but the seed, the realm and the chunk's coordinates, so the same seed
+always rebuilds the same land, no chunk depends on what was generated before it,
+and the worlds in a save keep their shape across updates. The headless `worldgen`
+check pins that promise, along with the realm differences and a solid floor in
+every chunk.
+
+The last rows of the settings screen hold **volume** (eleven stops from OFF to
+100%, squared so the middle sounds like half) and **mute**, which silences the
+mixer without losing the level. Both are saved with the rest of the settings,
+and at zero the mixer skips synthesising a sound at all. `src/volume.c` holds
+the scale and the headless `volume` check covers it.
+
 Settings also cover mouse sensitivity, field of view, render distance,
 inverted look, fullscreen, a VSync toggle and a frame cap; all of them are
 saved with the bindings. The frame cap (60, 120, 144 or 240 FPS, or off) only

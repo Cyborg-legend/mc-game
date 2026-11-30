@@ -21,4 +21,8 @@ void audio_init(void);
 void audio_shutdown(void);
 void audio_play(BgSound sound);
 
+/* The mixer gain, 0 (silent) to 1 (as loud as the sounds were written).
+ * A gain of zero is cheaper than silence: no voice is synthesised at all. */
+void audio_set_gain(float gain);
+
 #endif /* BLOCKFORGE_C_AUDIO_H */

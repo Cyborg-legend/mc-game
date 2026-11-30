@@ -6,6 +6,18 @@
 
 /* The mixer is deliberately tiny: short mono blips queued on the system wave
  * device. Platforms without the winmm API simply stay silent. */
+
+/* The player's volume, applied to every sample on the way out. */
+static float g_gain = 1.0f;
+
+void audio_set_gain(float gain) {
+    if (!(gain > 0.0f)) {
+        g_gain = 0.0f;
+        return;
+    }
+    g_gain = gain > 1.0f ? 1.0f : gain;
+}
+
 #ifdef _WIN32
 
 #include <windows.h>
@@ -71,7 +83,7 @@ static void synthesise(BgSound sound, short *out, int samples) {
         const float tone = (phase < 0.5f ? 1.0f : -1.0f) * 0.6f +
                            (phase * 2.0f - 1.0f) * 0.4f;
         float value = tone * (1.0f - noise_mix) + hiss * noise_mix;
-        value *= env * gain;
+        value *= env * gain * g_gain;
         if (value > 1.0f) value = 1.0f;
         if (value < -1.0f) value = -1.0f;
         out[i] = (short)(value * 32767.0f);
@@ -132,7 +144,7 @@ void audio_shutdown(void) {
 }
 
 void audio_play(BgSound sound) {
-    if (!g_ready || !g_device || sound < 0 || sound >= BG_SOUND_COUNT) {
+    if (!g_ready || !g_device || g_gain <= 0.0f || sound < 0 || sound >= BG_SOUND_COUNT) {
         return;
     }
     const int voice = g_next_voice;
