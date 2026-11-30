@@ -1,6 +1,7 @@
 #include "bg.h"
 #include "loot.h"
 #include "audio.h"
+#include "mobpacing.h"
 
 #include <math.h>
 #include <string.h>
@@ -275,6 +276,7 @@ static void place_mob(BgMob *mob, MobType type, float x, float y, float z,
     mob->wander_yaw = rand_unit(mobs) * 6.2831853f;
     mob->attack_timer = 1.0f;
     mob->yaw = mob->wander_yaw;
+    mob->pace = bg_pace_start(rand_unit(mobs));
     mob->on_ground = type != MOB_ASH_WISP;
 }
 
@@ -396,7 +398,9 @@ static void update_hound(BgMob *mob, const World *world, const BgPlayer *player,
         mob->wander_timer = 1.5f;
         if (distance > 1.1f) {
             const float inv = 1.0f / distance;
-            move_ground_mob(mob, world, dx * inv, dz * inv, mob_speed(MOB_CINDER_HOUND), dt);
+            move_ground_mob(mob, world, dx * inv, dz * inv,
+                            mob_speed(MOB_CINDER_HOUND) * bg_pace_speed_factor(mob->pace),
+                            dt);
         } else {
             move_ground_mob(mob, world, 0.0f, 0.0f, 0.0f, dt);
         }
@@ -426,7 +430,9 @@ static void update_alpha(BgMob *mob, const World *world, const BgPlayer *player,
     if (distance < 34.0f && fabsf(player->y - mob->y) < 7.0f) {
         if (distance > 1.5f) {
             const float inv = 1.0f / distance;
-            move_ground_mob(mob, world, dx * inv, dz * inv, mob_speed(MOB_CINDER_ALPHA), dt);
+            move_ground_mob(mob, world, dx * inv, dz * inv,
+                            mob_speed(MOB_CINDER_ALPHA) * bg_pace_speed_factor(mob->pace),
+                            dt);
         } else {
             move_ground_mob(mob, world, 0.0f, 0.0f, 0.0f, dt);
         }
@@ -476,7 +482,9 @@ static void update_sovereign(BgMob *mob, const World *world, BgPlayer *player,
         if (distance > 2.0f) {
             const float inv = 1.0f / distance;
             move_ground_mob(mob, world, dx * inv, dz * inv,
-                            mob_speed(MOB_CINDER_SOVEREIGN), dt);
+                            mob_speed(MOB_CINDER_SOVEREIGN) *
+                                bg_pace_speed_factor(mob->pace),
+                            dt);
         } else {
             move_ground_mob(mob, world, 0.0f, 0.0f, 0.0f, dt);
         }
@@ -516,7 +524,7 @@ static void update_wisp(BgMob *mob, const World *world, const BgPlayer *player,
         const float inv = distance > 0.001f ? 1.0f / distance : 0.0f;
         move_flying_mob(mob, world, dx * inv, dz * inv,
                         player->y + 0.9f + sinf(mob->wander_timer * 2.3f) * 0.35f,
-                        mob_speed(MOB_ASH_WISP), dt);
+                        mob_speed(MOB_ASH_WISP) * bg_pace_speed_factor(mob->pace), dt);
         mob->wander_timer += dt;
         return;
     }
@@ -681,6 +689,8 @@ void mobs_update(BgMobWorld *mobs, World *world, BgPlayer *player, float dt) {
         if (mob->attack_timer > 0.0f) {
             mob->attack_timer -= dt;
         }
+        /* Every mob breathes on its own clock; only hunts use the speed. */
+        mob->pace = bg_pace_tick(mob->pace, dt);
 
         const float dx = mob->x - player->x;
         const float dz = mob->z - player->z;
@@ -771,6 +781,9 @@ bool mobs_damage(BgMobWorld *mobs, int index, int damage, float dir_x, float dir
     mob->health -= damage;
     mob->hurt_timer = 0.3f;
     mob->attack_timer = 0.4f;
+    /* A hit lands the mob back in a lunge, so a fight cannot be won by waiting
+     * out its calm breath. */
+    mob->pace = BG_PACE_LUNGE_SECONDS;
 
     const float length = sqrtf(dir_x * dir_x + dir_z * dir_z);
     if (length > 0.001f) {

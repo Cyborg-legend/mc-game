@@ -259,6 +259,13 @@ if(BUILD_TESTING)
     bfc_check(check_remesh)
     add_test(NAME remesh COMMAND check_remesh)
 
+    add_executable(check_mobpacing
+        ${BFC_ROOT}/tests/check_mobpacing.c
+        ${BFC_ROOT}/src/mobpacing.c
+    )
+    bfc_check(check_mobpacing)
+    add_test(NAME mobpacing COMMAND check_mobpacing)
+
     add_executable(check_recipebook
         ${BFC_ROOT}/tests/check_recipebook.c
         ${BFC_ROOT}/src/recipebook.c

@@ -88,6 +88,14 @@ than the few blocks over your feet. `src/water.c` holds the rule and the
 headless `water` check covers it; the debug overlay prints the depth as
 `WATER n` while you are wet.
 
+Hostile mobs hunt in paces: a lunge at full speed for about a second, then a
+recovery walk while they catch their breath, then another lunge. The rhythm is
+there to be read — a recovery is the moment to swing — and a pack is never in
+lockstep, because each mob starts part-way into its own cycle. Landing a hit
+puts a mob straight back into a lunge instead of catching it mid-breath.
+`src/mobpacing.c` holds the arithmetic and the headless `mobpacing` check
+covers it.
+
 Losing window focus pauses the game and writes the world out, so alt-tabbing
 is always safe.
 

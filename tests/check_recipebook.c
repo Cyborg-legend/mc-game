@@ -47,6 +47,15 @@ int main(void) {
            "a bogus shelf restarts from ALL");
     expect(bg_book_filter_name((BgBookFilter)77) != NULL, "a bogus shelf still has a name");
 
+    /* --- a shelf number nobody knows behaves as ALL --- */
+    expect(bg_book_matches((BgBookFilter)-1, recipe_at(0), false),
+           "a negative shelf matches every recipe");
+    expect(bg_book_matches((BgBookFilter)BG_BOOK_FILTER_COUNT, recipe_at(0), false),
+           "a shelf past the end matches every recipe");
+    expect(bg_book_matches((BgBookFilter)99, recipe_at(2), false),
+           "a wild shelf number matches every recipe");
+    expect(!bg_book_matches(BG_BOOK_ALL, NULL, false), "a missing recipe matches no shelf");
+
     /* --- ALL shows every recipe, in table order --- */
     inventory_clear(pack);
     const int all_count = list_for(pack, false, false, BG_BOOK_ALL, all, BG_BOOK_MAX_ROWS);

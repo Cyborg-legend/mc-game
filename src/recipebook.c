@@ -33,6 +33,11 @@ bool bg_book_matches(BgBookFilter filter, const BgRecipe *recipe, bool can_craft
     if (!recipe) {
         return false;
     }
+    /* A shelf number the book does not know shows everything, the same way its
+     * name and its cycle fall back to ALL. */
+    if (filter < 0 || filter >= BG_BOOK_FILTER_COUNT) {
+        return true;
+    }
     switch (filter) {
         case BG_BOOK_CRAFTABLE:
             return can_craft;

@@ -352,6 +352,9 @@ typedef struct BgMob {
     float windup;
     float wander_timer;
     float wander_yaw;
+    /* Seconds left in the current part of the hunt pace: positive lunges,
+     * negative recovers. See mobpacing.h. */
+    float pace;
 } BgMob;
 
 typedef struct BgMobWorld {
