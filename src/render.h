@@ -84,6 +84,9 @@ void ui_draw_item_icon(BgUi *ui, float x, float y, float size, uint16_t item, fl
 /* Hearts in a row: filled ones track the player's health out of 20. */
 void ui_draw_hearts(BgUi *ui, float x, float y, float pixel, int health, int hearts);
 
+/* Ten drumsticks, filled from the left in half-icon steps. */
+void ui_draw_hunger(BgUi *ui, float x, float y, float pixel, const BgHunger *hunger);
+
 /* Representative colour of a block or item, for the hotbar icons. */
 void block_color(BlockId block, float rgb[3]);
 void item_color(uint16_t item, float rgb[3]);

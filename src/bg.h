@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "bindings.h"
+#include "hunger.h"
 
 #define CHUNK_SIZE 16
 #define CHUNK_VOLUME 4096
@@ -433,7 +434,8 @@ typedef enum {
     BG_HARM_NONE = 0,
     BG_HARM_FALL,
     BG_HARM_DROWN,
-    BG_HARM_MOB
+    BG_HARM_MOB,
+    BG_HARM_STARVE
 } BgHarm;
 
 struct BgPlayer {
@@ -451,6 +453,8 @@ struct BgPlayer {
      * head has been under water. Neither is saved. */
     float fall_distance;
     float drown_timer;
+    /* The hunger bar and the work that drains it; see hunger.h. */
+    BgHunger hunger;
     BgStack inventory[INVENTORY_SLOTS];
 };
 

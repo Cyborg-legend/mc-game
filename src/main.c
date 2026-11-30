@@ -1526,6 +1526,7 @@ static void carry_pack(BgPlayer *to, const BgPlayer *from) {
     memcpy(to->inventory, from->inventory, sizeof(to->inventory));
     to->selected = from->selected;
     to->health = from->health;
+    to->hunger = from->hunger;
 }
 
 /* The world stops for a moment so a death reads as an event rather than a
@@ -1548,6 +1549,7 @@ static void respawn(App *app) {
     app->player.last_harm_mob = 0;
     app->player.health = 20;
     app->player.invuln = 1.5f;
+    bg_hunger_init(&app->player.hunger);
     app->player.vx = app->player.vy = app->player.vz = 0.0f;
     app->player.fall_distance = 0.0f;
     app->player.drown_timer = 0.0f;
@@ -2596,8 +2598,9 @@ static void render_debug(App *app) {
              app->player.y, app->player.z, dimension_name(app->world.dimension));
     snprintf(lines[2], sizeof(lines[2]), "%d CHUNKS LOADED   LIGHT %d/%d",
              (int)app->world.count, light >> 4, light & 15);
-    snprintf(lines[3], sizeof(lines[3]), "%d MOBS   %d DROPS   SEED %llu", app->mobs.count,
-             app->drop_count, (unsigned long long)app->world.seed);
+    snprintf(lines[3], sizeof(lines[3]), "%d MOBS  %d DROPS  FOOD %.0f/20  SEED %llu",
+             app->mobs.count, app->drop_count, app->player.hunger.level,
+             (unsigned long long)app->world.seed);
 
     char objective[128];
     if (app->world.dimension == BG_CINDERHOLD) {
@@ -2641,6 +2644,9 @@ static void death_cause_text(const BgPlayer *player, char *out, size_t size) {
             break;
         case BG_HARM_DROWN:
             snprintf(out, size, "THE WATER TOOK YOU");
+            break;
+        case BG_HARM_STARVE:
+            snprintf(out, size, "HUNGER HOLLOWED YOU OUT");
             break;
         case BG_HARM_MOB: {
             char name[48];
@@ -2827,6 +2833,13 @@ static void draw_stack_tooltip(BgUi *ui, float screen_w, float screen_h, float x
     }
     const bool low = maximum > 0 && (int)stack->damage * 4 >= maximum * 3;
 
+    char food[48];
+    food[0] = '\0';
+    float nutrition = 0.0f;
+    if (bg_hunger_food(stack->item, &nutrition, NULL)) {
+        snprintf(food, sizeof(food), "EAT (F): +%.0f FOOD", nutrition);
+    }
+
     float w = ui_text_width(name, 1.5f) + 20.0f;
     if (life[0] != '\0') {
         const float life_w = ui_text_width(life, 1.4f) + 20.0f;
@@ -2836,7 +2849,12 @@ static void draw_stack_tooltip(BgUi *ui, float screen_w, float screen_h, float x
         const float warn_w = ui_text_width("NEARLY BROKEN", 1.3f) + 20.0f;
         if (warn_w > w) w = warn_w;
     }
-    const float h = maximum > 0 ? 68.0f : 32.0f;
+    if (food[0] != '\0') {
+        const float food_w = ui_text_width(food, 1.3f) + 20.0f;
+        if (food_w > w) w = food_w;
+    }
+    float h = maximum > 0 ? 68.0f : 32.0f;
+    if (food[0] != '\0' && maximum <= 0) h += 18.0f;
 
     if (x + w > screen_w - 6.0f) x = screen_w - w - 6.0f;
     if (y + h > screen_h - 6.0f) y = screen_h - h - 6.0f;
@@ -2850,6 +2868,10 @@ static void draw_stack_tooltip(BgUi *ui, float screen_w, float screen_h, float x
 
     const float text[4] = { 0.94f, 0.94f, 0.90f, 1.0f };
     ui_text(ui, x + 10.0f, y + 8.0f, 1.5f, name, text);
+    if (food[0] != '\0') {
+        const float food_color[4] = { 0.90f, 0.72f, 0.34f, 1.0f };
+        ui_text(ui, x + 10.0f, y + 26.0f, 1.3f, food, food_color);
+    }
     if (maximum <= 0) {
         return;
     }
@@ -2957,6 +2979,8 @@ static void render_inventory(App *app) {
     }
 
     ui_draw_hearts(&ui, panel.x + 24.0f, panel.y + 214.0f, 1.8f, app->player.health, 10);
+    ui_draw_hunger(&ui, panel.x + panel.w - 24.0f - 180.0f, panel.y + 214.0f, 1.8f,
+                   &app->player.hunger);
 
     const BgStack *held = &app->player.inventory[app->player.selected];
     if (held->count > 0) {
@@ -4033,6 +4057,8 @@ static void mine_tick(App *app, float dt) {
     }
 
     app->mine_progress = 0.0f;
+    /* Breaking a block is work: a long dig empties the bar. */
+    bg_hunger_exhaust(&app->player.hunger, 0.02f);
     world_set_block(&app->world, bx, by, bz, BG_AIR);
     if (type == BG_CHEST) {
         /* A broken chest spills whatever it was holding. */
@@ -4162,6 +4188,19 @@ static void step_physics(App *app, float dt) {
         app->prev_z = app->player.z;
         player_update(&app->player, (float)BG_PHYSICS_STEP, &app->input, &app->bindings,
                       &app->world);
+        const BgHungerTick hunger =
+            bg_hunger_tick(&app->player.hunger, app->player.health, 20, (float)BG_PHYSICS_STEP);
+        if (hunger.heal > 0) {
+            app->player.health += hunger.heal;
+            if (app->player.health > 20) {
+                app->player.health = 20;
+            }
+        }
+        if (hunger.damage > 0) {
+            app->player.last_harm = BG_HARM_STARVE;
+            app->player.last_harm_mob = 0;
+            app->player.health -= hunger.damage;
+        }
         mobs_update(&app->mobs, &app->world, &app->player, (float)BG_PHYSICS_STEP);
         drops_update(app->drops, &app->drop_count, &app->world, &app->player,
                      (float)BG_PHYSICS_STEP);
@@ -4373,14 +4412,11 @@ static void update_playing(App *app, float dt, GLFWwindow *window) {
     }
 
     if (action_pressed(app, BG_ACTION_EAT)) {
-        if (app->player.health >= 20) {
+        if (!bg_hunger_can_eat(&app->player.hunger)) {
             set_toast(app, "Not hungry.");
-        } else if (inventory_count(app->player.inventory, BG_ITEM_MEAT) > 0) {
+        } else if (inventory_count(app->player.inventory, BG_ITEM_MEAT) > 0 &&
+                   bg_hunger_eat(&app->player.hunger, BG_ITEM_MEAT)) {
             inventory_remove(app->player.inventory, BG_ITEM_MEAT, 1);
-            app->player.health += 4;
-            if (app->player.health > 20) {
-                app->player.health = 20;
-            }
             set_toast(app, "Ate meat.");
         } else {
             set_toast(app, "Nothing to eat.");

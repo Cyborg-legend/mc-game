@@ -252,6 +252,13 @@ if(BUILD_TESTING)
     bfc_check(check_chunkbudget)
     add_test(NAME chunkbudget COMMAND check_chunkbudget)
 
+    add_executable(check_hunger
+        ${BFC_ROOT}/tests/check_hunger.c
+        ${BFC_ROOT}/src/hunger.c
+    )
+    bfc_check(check_hunger)
+    add_test(NAME hunger COMMAND check_hunger)
+
     add_executable(check_chunkqueue ${BFC_ROOT}/tests/check_chunkqueue.c)
     bfc_check(check_chunkqueue)
     target_link_libraries(check_chunkqueue PRIVATE blockforge_chunkqueue)

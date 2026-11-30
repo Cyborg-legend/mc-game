@@ -4,7 +4,8 @@
 #include <string.h>
 
 #define SAVE_MAGIC 0x43524642u /* "BFRC" */
-#define SAVE_VERSION 4u
+#define SAVE_VERSION 5u
+#define HUNGER_VERSION 4u
 #define QUEST_VERSION 3u
 #define LEGACY_VERSION 2u
 #define OLDEST_VERSION 1u
@@ -203,6 +204,11 @@ bool save_world(const char *path, const World *world, const BgPlayer *player) {
         }
     }
 
+    /* Appended after the container list so saves written by older builds keep
+     * their layout; only the version number says whether to read them. */
+    fwrite(&player->hunger.level, sizeof(float), 1, file);
+    fwrite(&player->hunger.saturation, sizeof(float), 1, file);
+
     const bool ok = ferror(file) == 0;
     if (fclose(file) != 0 || !ok) {
         remove(temporary);
@@ -256,7 +262,7 @@ static bool load_world_file(const char *path, World *world, BgPlayer *player) {
     }
     if (magic != SAVE_MAGIC ||
         (version != OLDEST_VERSION && version != LEGACY_VERSION && version != QUEST_VERSION &&
-         version != SAVE_VERSION) ||
+         version != HUNGER_VERSION && version != SAVE_VERSION) ||
         dimension > (uint8_t)BG_CINDERHOLD || chunk_count > 200000u) {
         fclose(file);
         return false;
@@ -383,6 +389,31 @@ static bool load_world_file(const char *path, World *world, BgPlayer *player) {
                 }
             }
         }
+    }
+
+    if (version >= SAVE_VERSION) {
+        float level = BG_HUNGER_MAX;
+        float saturation = 0.0f;
+        if (fread(&level, sizeof(level), 1, file) == 1 &&
+            fread(&saturation, sizeof(saturation), 1, file) == 1) {
+            if (level < 0.0f) {
+                level = 0.0f;
+            }
+            if (level > BG_HUNGER_MAX) {
+                level = BG_HUNGER_MAX;
+            }
+            if (saturation < 0.0f) {
+                saturation = 0.0f;
+            }
+            if (saturation > level) {
+                saturation = level;
+            }
+            player->hunger.level = level;
+            player->hunger.saturation = saturation;
+        }
+    } else {
+        /* Older saves had no food economy: hand them a full bar. */
+        bg_hunger_init(&player->hunger);
     }
 
     fclose(file);

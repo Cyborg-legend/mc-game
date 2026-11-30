@@ -1670,6 +1670,45 @@ void ui_draw_hearts(BgUi *ui, float x, float y, float pixel, int health, int hea
     }
 }
 
+/* A drumstick: a rounded haunch over a short bone. The icon is filled a
+ * column at a time, so half a point of food reads as half a drumstick. */
+static const char kDrumstickArt[7][8] = {
+    "0011100",
+    "0111110",
+    "1111111",
+    "1111111",
+    "0111110",
+    "0001100",
+    "0000100",
+};
+
+void ui_draw_hunger(BgUi *ui, float x, float y, float pixel, const BgHunger *hunger) {
+    if (!ui || !hunger) {
+        return;
+    }
+    const bool low = hunger->level <= BG_HUNGER_SPRINT_MIN;
+    const float shadow[4] = { 0.05f, 0.05f, 0.06f, 0.75f };
+    const float empty[4] = { 0.14f, 0.13f, 0.12f, 0.85f };
+    const float fed[4] = { 0.86f, 0.55f, 0.24f, 1.0f };
+    const float starving[4] = { 0.92f, 0.28f, 0.20f, 1.0f };
+    const float *fill = low ? starving : fed;
+
+    for (int icon = 0; icon < BG_HUNGER_ICONS; ++icon) {
+        const int columns = bg_hunger_icon_columns(hunger, icon);
+        for (int row = 0; row < 7; ++row) {
+            for (int col = 0; col < 7; ++col) {
+                if (kDrumstickArt[row][col] != '1') {
+                    continue;
+                }
+                const float px = x + (float)icon * pixel * 10.0f + (float)col * pixel;
+                const float py = y + (float)row * pixel;
+                ui_rect(ui, px + pixel, py + pixel, pixel, pixel, shadow);
+                ui_rect(ui, px, py, pixel, pixel, col < columns ? fill : empty);
+            }
+        }
+    }
+}
+
 void renderer_draw_hud(BgRenderer *renderer, const BgPlayer *player) {
     int width = 1280;
     int height = 720;
@@ -1744,6 +1783,8 @@ void renderer_draw_hud(BgRenderer *renderer, const BgPlayer *player) {
     }
 
     ui_draw_hearts(&ui, bar_x, bar_y - 30.0f, 2.0f, player->health, 10);
+    /* The hunger bar mirrors the hearts on the far end of the same row. */
+    ui_draw_hunger(&ui, bar_x + total - 200.0f, bar_y - 30.0f, 2.0f, &player->hunger);
 
     const BgStack *held = &player->inventory[player->selected];
     if (held->count > 0) {

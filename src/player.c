@@ -48,6 +48,7 @@ void player_init(BgPlayer *player) {
     player->invuln = 0.0f;
     player->last_harm = BG_HARM_NONE;
     player->last_harm_mob = 0;
+    bg_hunger_init(&player->hunger);
 
     /* A small starter kit: enough timber to reach a crafting table, and a
      * wooden pick so the first stone is not a dead end. Everything better has
@@ -116,18 +117,21 @@ void player_update(BgPlayer *player, float dt, const BgInput *input,
         wish_z /= length;
     }
 
-    const float speed = in_water ? 2.9f
-                                 : (action_down(input, bindings, BG_ACTION_SPRINT)
-                                        ? SPRINT_SPEED
-                                        : WALK_SPEED);
+    /* A nearly empty bar takes sprinting away; walking always stays. */
+    const bool sprinting = !in_water && action_down(input, bindings, BG_ACTION_SPRINT) &&
+                           bg_hunger_sprint_allowed(&player->hunger);
+    const float speed = in_water ? 2.9f : (sprinting ? SPRINT_SPEED : WALK_SPEED);
     player->vx = wish_x * speed;
     player->vz = wish_z * speed;
 
     if (!in_water && action_down(input, bindings, BG_ACTION_JUMP) && player->on_ground) {
         player->vy = JUMP_SPEED;
         player->on_ground = false;
+        bg_hunger_exhaust(&player->hunger, 0.05f);
     }
 
+    const float start_x = player->x;
+    const float start_z = player->z;
     const float step_x = player->vx * dt;
     if (step_x != 0.0f && !blocked_at(world, player->x + step_x, player->y, player->z)) {
         player->x += step_x;
@@ -135,6 +139,15 @@ void player_update(BgPlayer *player, float dt, const BgInput *input,
     const float step_z = player->vz * dt;
     if (step_z != 0.0f && !blocked_at(world, player->x, player->y, player->z + step_z)) {
         player->z += step_z;
+    }
+
+    /* Only the distance actually covered counts: pushing into a wall is not
+     * work. Sprinting burns ten times the food that walking does. */
+    const float moved_x = player->x - start_x;
+    const float moved_z = player->z - start_z;
+    const float moved = sqrtf(moved_x * moved_x + moved_z * moved_z);
+    if (moved > 0.0001f) {
+        bg_hunger_exhaust(&player->hunger, moved * (sprinting ? 0.10f : 0.01f));
     }
 
     player->on_ground = false;

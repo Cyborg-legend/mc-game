@@ -29,7 +29,7 @@ finally pays out something to play with.
 | `1`–`9`, mouse wheel | Choose a hotbar slot |
 | `E` | Inventory and crafting (rebindable) |
 | `Q` | Drop the selected item (rebindable) |
-| `F` | Eat meat (rebindable) |
+| `F` | Eat meat to refill the hunger bar (rebindable) |
 | `T` | Sort the open chest, or your pack |
 | Shift + click | Move a whole stack between the chest and your pack |
 | `F2` | Save a screenshot to `screenshots/` |
@@ -53,6 +53,16 @@ graphics card allows.
 A tool's remaining life shows in its slot's wear bar, in a hover tooltip in the
 inventory and chest, and as a warning above the hotbar once it is down to its
 last quarter.
+
+The drumsticks at the right end of the hearts row are the hunger bar. Walking,
+sprinting, swimming, jumping, mining and taking a hit all spend it; sprinting
+costs ten times what walking does, so a long run is a real meal. Grazers drop
+meat, and `F` eats one for six points of the ten-drumstick bar. Food does not
+heal on the spot: with the bar in its top tenth, health comes back one point
+every three seconds, and each point spends food. Sprinting stops with six
+points left, an empty bar slowly starves you, and the drumsticks turn red
+before that. The bar is shown in the inventory screen too, and the debug overlay
+prints the exact value.
 
 Losing window focus pauses the game and writes the world out, so alt-tabbing
 is always safe.
@@ -191,7 +201,8 @@ Worlds live in `worlds/` next to the executable:
   Upperworld, Underworld and Cinderhold saves for one world.
 - Each save keeps its previous generation as `<name>.sav.bak`. If the main file
   is ever damaged, the game loads the backup instead of refusing the world.
-- `worlds/settings.cfg` holds sensitivity, FOV, render distance, the chosen
+-   The hunger bar is saved with the player, so a reloaded world keeps it.
+  `worlds/settings.cfg` holds sensitivity, FOV, render distance, the chosen
   texture pack, window size, interface scale, invert-look, fullscreen, VSync,
   the frame cap and the key bindings.
 - `worlds/last_crash.log` is written on a fatal signal. It names the build,
