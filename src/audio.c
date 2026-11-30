@@ -1,21 +1,25 @@
-#include "audio.h"
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
 
-#include <math.h>
+#include "audio.h"
+#include "audiosynth.h"
+
 #include <stdlib.h>
 #include <string.h>
 
-/* The mixer is deliberately tiny: short mono blips queued on the system wave
- * device. Platforms without the winmm API simply stay silent. */
+/* The mixer is deliberately tiny: short mono blips queued on the system sound
+ * device. Windows uses waveOut from winmm; Linux talks to ALSA through
+ * dlopen, so there is no build dependency and no development package needed.
+ * Anything else stays silent. */
+
+#define AUDIO_VOICES 16
 
 /* The player's volume, applied to every sample on the way out. */
 static float g_gain = 1.0f;
 
 void audio_set_gain(float gain) {
-    if (!(gain > 0.0f)) {
-        g_gain = 0.0f;
-        return;
-    }
-    g_gain = gain > 1.0f ? 1.0f : gain;
+    g_gain = bg_audio_gain_clamp(gain);
 }
 
 #ifdef _WIN32
@@ -23,72 +27,14 @@ void audio_set_gain(float gain) {
 #include <windows.h>
 #include <mmsystem.h>
 
-#define AUDIO_RATE 22050
-#define AUDIO_VOICES 16
-#define AUDIO_SAMPLES (AUDIO_RATE / 3)
+#define AUDIO_RATE BG_AUDIO_RATE
+#define AUDIO_SAMPLES BG_AUDIO_SAMPLES
 
 static HWAVEOUT g_device;
 static WAVEHDR g_headers[AUDIO_VOICES];
 static short *g_buffers[AUDIO_VOICES];
 static int g_next_voice;
 static int g_ready;
-
-static float envelope(float t, float duration) {
-    const float attack = t < 0.008f ? t / 0.008f : 1.0f;
-    const float decay = 1.0f - t / duration;
-    return attack * (decay > 0.0f ? decay * decay : 0.0f);
-}
-
-static void synthesise(BgSound sound, short *out, int samples) {
-    const float duration = (float)samples / (float)AUDIO_RATE;
-    unsigned int noise = 0x12345u + (unsigned int)sound * 7919u;
-    float phase = 0.0f;
-    float frequency = 220.0f;
-    float noise_mix = 0.15f;
-    float gain = 0.28f;
-
-    switch (sound) {
-        case BG_SOUND_PLACE: frequency = 180.0f; noise_mix = 0.35f; gain = 0.22f; break;
-        case BG_SOUND_BREAK: frequency = 120.0f; noise_mix = 0.75f; gain = 0.24f; break;
-        case BG_SOUND_HIT:   frequency = 260.0f; noise_mix = 0.45f; gain = 0.26f; break;
-        case BG_SOUND_HURT:  frequency = 150.0f; noise_mix = 0.25f; gain = 0.32f; break;
-        case BG_SOUND_CRAFT: frequency = 520.0f; noise_mix = 0.05f; gain = 0.20f; break;
-        case BG_SOUND_RIFT:  frequency = 90.0f;  noise_mix = 0.30f; gain = 0.30f; break;
-        case BG_SOUND_PICKUP: frequency = 700.0f; noise_mix = 0.02f; gain = 0.16f; break;
-        case BG_SOUND_CLICK: frequency = 440.0f; noise_mix = 0.0f;  gain = 0.12f; break;
-        case BG_SOUND_BOSS:  frequency = 62.0f;  noise_mix = 0.40f; gain = 0.34f; break;
-        case BG_SOUND_WIN:   frequency = 330.0f; noise_mix = 0.0f;  gain = 0.26f; break;
-        case BG_SOUND_RUMBLE: frequency = 48.0f; noise_mix = 0.55f; gain = 0.30f; break;
-        default: break;
-    }
-
-    for (int i = 0; i < samples; ++i) {
-        const float t = (float)i / (float)AUDIO_RATE;
-        const float env = envelope(t, duration);
-        float sweep = frequency;
-        if (sound == BG_SOUND_RIFT || sound == BG_SOUND_BOSS ||
-            sound == BG_SOUND_RUMBLE) {
-            sweep = frequency * (1.0f - t * 0.8f);
-        } else if (sound == BG_SOUND_PICKUP || sound == BG_SOUND_CRAFT) {
-            sweep = frequency * (1.0f + t * 1.6f);
-        } else if (sound == BG_SOUND_WIN) {
-            sweep = frequency * (1.0f + sinf(t * 12.0f) * 0.25f);
-        }
-        phase += sweep / (float)AUDIO_RATE;
-        if (phase > 1.0f) {
-            phase -= 1.0f;
-        }
-        noise = noise * 1664525u + 1013904223u;
-        const float hiss = ((float)((noise >> 9) & 0xFFFFu) / 32768.0f) - 1.0f;
-        const float tone = (phase < 0.5f ? 1.0f : -1.0f) * 0.6f +
-                           (phase * 2.0f - 1.0f) * 0.4f;
-        float value = tone * (1.0f - noise_mix) + hiss * noise_mix;
-        value *= env * gain * g_gain;
-        if (value > 1.0f) value = 1.0f;
-        if (value < -1.0f) value = -1.0f;
-        out[i] = (short)(value * 32767.0f);
-    }
-}
 
 void audio_init(void) {
     WAVEFORMATEX format;
@@ -155,12 +101,224 @@ void audio_play(BgSound sound) {
     }
     WAVEHDR *header = &g_headers[voice];
     waveOutUnprepareHeader(g_device, header, sizeof(WAVEHDR));
-    synthesise(sound, g_buffers[voice], AUDIO_SAMPLES);
+    bg_audio_synthesise(sound, g_gain, g_buffers[voice], AUDIO_SAMPLES);
     header->dwBufferLength = (DWORD)(AUDIO_SAMPLES * sizeof(short));
     header->dwFlags = 0;
     if (waveOutPrepareHeader(g_device, header, sizeof(WAVEHDR)) == MMSYSERR_NOERROR) {
         waveOutWrite(g_device, header, sizeof(WAVEHDR));
     }
+}
+
+#elif defined(__linux__)
+
+#include <dlfcn.h>
+#include <pthread.h>
+
+#define AUDIO_SAMPLES BG_AUDIO_SAMPLES
+
+/* ALSA is loaded at runtime: a missing libasound means a silent game, not a
+ * failure to start, and no -lasound is needed to build. The handful of entry
+ * points below are all the mixer uses, and they are declared by hand so no
+ * alsa headers (and no libasound-dev package) are required. */
+
+typedef struct snd_pcm snd_pcm_t;
+
+typedef struct {
+    void *library;
+    int (*pcm_open)(snd_pcm_t **pcm, const char *name, int stream, int mode);
+    int (*pcm_set_params)(snd_pcm_t *pcm, int format, int access,
+                          unsigned int channels, unsigned int rate,
+                          int soft_resample, unsigned int latency);
+    long (*pcm_writei)(snd_pcm_t *pcm, const void *buffer, unsigned long frames);
+    int (*pcm_recover)(snd_pcm_t *pcm, int error, int silent);
+    int (*pcm_drain)(snd_pcm_t *pcm);
+    int (*pcm_close)(snd_pcm_t *pcm);
+} AlsaApi;
+
+/* Values from alsa/pcm.h; the ABI has kept them stable since 1.0. */
+enum {
+    ALSA_STREAM_PLAYBACK = 0,
+    ALSA_FORMAT_S16_LE = 2,
+    ALSA_ACCESS_RW_INTERLEAVED = 3,
+    ALSA_LATENCY_US = 120000
+};
+
+static AlsaApi g_alsa;
+static snd_pcm_t *g_pcm;
+
+/* One mixer thread drains this queue, so a blocking device write never stalls
+ * the frame that made the sound. Each entry keeps the gain it was played at,
+ * so a volume change applies from the next sound onward. */
+typedef struct {
+    int sound;
+    float gain;
+} AudioJob;
+
+static AudioJob g_jobs[AUDIO_VOICES];
+static int g_job_head;
+static int g_job_count;
+
+static pthread_t g_thread;
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_wake = PTHREAD_COND_INITIALIZER;
+static int g_stopping;
+static int g_running;
+static int g_ready;
+
+static short g_samples[AUDIO_SAMPLES];
+
+static int alsa_load(void) {
+    g_alsa.library = dlopen("libasound.so.2", RTLD_LAZY | RTLD_LOCAL);
+    if (!g_alsa.library) {
+        g_alsa.library = dlopen("libasound.so", RTLD_LAZY | RTLD_LOCAL);
+    }
+    if (!g_alsa.library) {
+        return 0;
+    }
+
+    int missing = 0;
+#define ALSA_SYMBOL(field, name)                                              \
+    do {                                                                      \
+        *(void **)(&g_alsa.field) = dlsym(g_alsa.library, name);              \
+        if (!g_alsa.field) {                                                  \
+            missing = 1;                                                      \
+        }                                                                     \
+    } while (0)
+    ALSA_SYMBOL(pcm_open, "snd_pcm_open");
+    ALSA_SYMBOL(pcm_set_params, "snd_pcm_set_params");
+    ALSA_SYMBOL(pcm_writei, "snd_pcm_writei");
+    ALSA_SYMBOL(pcm_recover, "snd_pcm_recover");
+    ALSA_SYMBOL(pcm_drain, "snd_pcm_drain");
+    ALSA_SYMBOL(pcm_close, "snd_pcm_close");
+#undef ALSA_SYMBOL
+
+    if (missing) {
+        dlclose(g_alsa.library);
+        memset(&g_alsa, 0, sizeof(g_alsa));
+        return 0;
+    }
+    return 1;
+}
+
+static void alsa_unload(void) {
+    if (g_alsa.library) {
+        dlclose(g_alsa.library);
+    }
+    memset(&g_alsa, 0, sizeof(g_alsa));
+}
+
+static int alsa_write_all(const short *samples, int count) {
+    int written = 0;
+    int attempts = 0;
+    while (written < count && attempts < 8) {
+        const long frames = g_alsa.pcm_writei(g_pcm, samples + written,
+                                              (unsigned long)(count - written));
+        if (frames < 0) {
+            /* Underrun or a suspended device: let ALSA repair it and retry. */
+            if (g_alsa.pcm_recover(g_pcm, (int)frames, 1) != 0) {
+                return 0;
+            }
+            ++attempts;
+            continue;
+        }
+        if (frames == 0) {
+            ++attempts;
+            continue;
+        }
+        written += (int)frames;
+    }
+    return written == count;
+}
+
+static void *audio_thread(void *unused) {
+    (void)unused;
+    for (;;) {
+        pthread_mutex_lock(&g_lock);
+        while (!g_stopping && g_job_count == 0) {
+            pthread_cond_wait(&g_wake, &g_lock);
+        }
+        if (g_stopping && g_job_count == 0) {
+            pthread_mutex_unlock(&g_lock);
+            break;
+        }
+        const AudioJob job = g_jobs[g_job_head];
+        g_job_head = (g_job_head + 1) % AUDIO_VOICES;
+        --g_job_count;
+        pthread_mutex_unlock(&g_lock);
+
+        bg_audio_synthesise((BgSound)job.sound, job.gain, g_samples, AUDIO_SAMPLES);
+        alsa_write_all(g_samples, AUDIO_SAMPLES);
+    }
+    return NULL;
+}
+
+void audio_init(void) {
+    if (!alsa_load()) {
+        return;
+    }
+    if (g_alsa.pcm_open(&g_pcm, "default", ALSA_STREAM_PLAYBACK, 0) < 0 || !g_pcm) {
+        g_pcm = NULL;
+        alsa_unload();
+        return;
+    }
+    if (g_alsa.pcm_set_params(g_pcm, ALSA_FORMAT_S16_LE, ALSA_ACCESS_RW_INTERLEAVED,
+                              1, BG_AUDIO_RATE, 1, ALSA_LATENCY_US) < 0) {
+        g_alsa.pcm_close(g_pcm);
+        g_pcm = NULL;
+        alsa_unload();
+        return;
+    }
+
+    g_job_head = 0;
+    g_job_count = 0;
+    g_stopping = 0;
+    if (pthread_create(&g_thread, NULL, audio_thread, NULL) != 0) {
+        g_alsa.pcm_close(g_pcm);
+        g_pcm = NULL;
+        alsa_unload();
+        return;
+    }
+    g_running = 1;
+    g_ready = 1;
+}
+
+void audio_shutdown(void) {
+    if (g_running) {
+        pthread_mutex_lock(&g_lock);
+        g_stopping = 1;
+        pthread_cond_signal(&g_wake);
+        pthread_mutex_unlock(&g_lock);
+        pthread_join(g_thread, NULL);
+        g_running = 0;
+    }
+    if (g_pcm) {
+        if (g_alsa.pcm_drain) {
+            g_alsa.pcm_drain(g_pcm);
+        }
+        g_alsa.pcm_close(g_pcm);
+        g_pcm = NULL;
+    }
+    alsa_unload();
+    g_ready = 0;
+    g_job_head = 0;
+    g_job_count = 0;
+}
+
+void audio_play(BgSound sound) {
+    if (!g_ready || g_gain <= 0.0f || sound < 0 || sound >= BG_SOUND_COUNT) {
+        return;
+    }
+    pthread_mutex_lock(&g_lock);
+    if (!g_stopping && g_job_count < AUDIO_VOICES) {
+        const int tail = (g_job_head + g_job_count) % AUDIO_VOICES;
+        g_jobs[tail].sound = (int)sound;
+        g_jobs[tail].gain = g_gain;
+        ++g_job_count;
+        pthread_cond_signal(&g_wake);
+    }
+    /* When the queue is full the blip is dropped: a late sound is worse than
+     * a missing one, and the frame must never wait on the device. */
+    pthread_mutex_unlock(&g_lock);
 }
 
 #else

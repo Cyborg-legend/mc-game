@@ -295,6 +295,13 @@ if(BUILD_TESTING)
     bfc_check(check_volume)
     add_test(NAME volume COMMAND check_volume)
 
+    add_executable(check_audiosynth
+        ${BFC_ROOT}/tests/check_audiosynth.c
+        ${BFC_ROOT}/src/audiosynth.c
+    )
+    bfc_check(check_audiosynth)
+    add_test(NAME audiosynth COMMAND check_audiosynth)
+
     add_executable(check_worldgen
         ${BFC_ROOT}/tests/check_worldgen.c
         ${BFC_ROOT}/src/world.c

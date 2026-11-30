@@ -74,6 +74,18 @@ mixer without losing the level. Both are saved with the rest of the settings,
 and at zero the mixer skips synthesising a sound at all. `src/volume.c` holds
 the scale and the headless `volume` check covers it.
 
+The mixer has two backends behind the same `audio_init`, `audio_play` and
+`audio_set_gain` calls: waveOut on Windows, and ALSA on Linux. Linux loads
+`libasound.so.2` with `dlopen` at startup, so the build needs no development
+package and no link flag, and a machine without ALSA simply stays silent rather
+than refusing to start. A mixer thread drains a sixteen-sound queue, so a
+blocking device write never stalls the frame that made the noise, and a full
+queue drops the blip instead of making it late. Both backends synthesise
+through the same `src/audiosynth.c`, gain included, and the headless
+`audiosynth` check covers that path: zero gain writes byte-for-byte silence,
+every step up is louder without clipping past full scale, and the same sound at
+the same gain is the same bytes on every machine.
+
 Settings also cover mouse sensitivity, field of view, render distance,
 inverted look, fullscreen, a VSync toggle and a frame cap; all of them are
 saved with the bindings. The frame cap (60, 120, 144 or 240 FPS, or off) only
