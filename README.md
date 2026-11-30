@@ -54,6 +54,13 @@ A tool's remaining life shows in its slot's wear bar, in a hover tooltip in the
 inventory and chest, and as a warning above the hotbar once it is down to its
 last quarter.
 
+The crafting list is a recipe book with five shelves: `ALL`, `READY` (only what
+the pack can make right now), `TOOLS`, `BUILD` and `FOOD`. Click a shelf or press
+`Tab` to change it; the header shows how many recipes the shelf has, and the
+arrow keys pick within the shelf instead of the whole list. Every recipe sits on
+exactly one kind shelf, so nothing can be hidden for good. `src/recipebook.c`
+holds the filtering and the headless `recipebook` check covers it.
+
 The drumsticks at the right end of the hearts row are the hunger bar. Walking,
 sprinting, swimming, jumping, mining and taking a hit all spend it; sprinting
 costs ten times what walking does, so a long run is a real meal. Grazers drop

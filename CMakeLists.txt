@@ -259,6 +259,16 @@ if(BUILD_TESTING)
     bfc_check(check_remesh)
     add_test(NAME remesh COMMAND check_remesh)
 
+    add_executable(check_recipebook
+        ${BFC_ROOT}/tests/check_recipebook.c
+        ${BFC_ROOT}/src/recipebook.c
+        ${BFC_ROOT}/src/inventory.c
+        ${BFC_ROOT}/src/hunger.c
+        ${BFC_ROOT}/src/world.c
+    )
+    bfc_check(check_recipebook)
+    add_test(NAME recipebook COMMAND check_recipebook)
+
     add_executable(check_water
         ${BFC_ROOT}/tests/check_water.c
         ${BFC_ROOT}/src/water.c

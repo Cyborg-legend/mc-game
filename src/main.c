@@ -9,6 +9,7 @@
 #include "chunkbudget.h"
 #include "remesh.h"
 #include "grave.h"
+#include "recipebook.h"
 #include "uiscale.h"
 #include "windowsize.h"
 #include "worldmeta.h"
@@ -111,6 +112,10 @@ typedef struct App {
     BgMobWorld mobs;
     bool show_inventory;
     int craft_choice;
+    /* The recipe book: which shelf is open and the rows it shows this frame. */
+    BgBookFilter book_filter;
+    int book_rows[BG_BOOK_MAX_ROWS];
+    int book_count;
     WorldEntry worlds[MAX_WORLDS];
     int world_count;
     int world_choice;
@@ -750,11 +755,24 @@ static UiRect inventory_slot_rect(const App *app, int index) {
     return r;
 }
 
-/* Recipes share the space left under the pack, so a longer list only gets
- * tighter instead of running into the hint lines. */
+/* The shelf chips sit under the CRAFTING heading. */
+static UiRect inventory_filter_rect(const App *app, int filter) {
+    const UiRect panel = inventory_panel_rect(app);
+    const float gap = 8.0f;
+    const float chips = (float)BG_BOOK_FILTER_COUNT;
+    UiRect r;
+    r.w = (panel.w - 36.0f - gap * (chips - 1.0f)) / chips;
+    r.h = 22.0f;
+    r.x = panel.x + 18.0f + (float)filter * (r.w + gap);
+    r.y = panel.y + 248.0f;
+    return r;
+}
+
+/* The visible recipe rows share the space left under the pack, so a full shelf
+ * only gets tighter instead of running into the hint lines. */
 static float inventory_row_pitch(const App *app) {
-    const float space = inventory_panel_rect(app).h - 252.0f - 60.0f;
-    const int count = recipe_count();
+    const float space = inventory_panel_rect(app).h - 276.0f - 60.0f;
+    const int count = app->book_count;
     if (count <= 0) {
         return 21.0f;
     }
@@ -762,8 +780,8 @@ static float inventory_row_pitch(const App *app) {
     if (pitch > 21.0f) {
         pitch = 21.0f;
     }
-    if (pitch < 15.0f) {
-        pitch = 15.0f;
+    if (pitch < 14.0f) {
+        pitch = 14.0f;
     }
     return pitch;
 }
@@ -773,7 +791,7 @@ static UiRect inventory_row_rect(const App *app, int index) {
     const float pitch = inventory_row_pitch(app);
     UiRect r;
     r.x = panel.x + 18.0f;
-    r.y = panel.y + 252.0f + (float)index * pitch;
+    r.y = panel.y + 276.0f + (float)index * pitch;
     r.w = panel.w - 36.0f;
     r.h = pitch - 2.0f;
     return r;
@@ -3027,8 +3045,19 @@ static void draw_stack_tooltip(BgUi *ui, float screen_w, float screen_h, float x
     }
 }
 
+/* Rebuilds the recipe book's visible rows and keeps the selection on something
+ * the open shelf shows, so switching shelves never strands the cursor. */
+static void book_refresh(App *app, bool near_table, bool near_heat) {
+    app->book_count = bg_book_list(app->player.inventory, near_table, near_heat,
+                                   app->book_filter, app->book_rows, BG_BOOK_MAX_ROWS);
+    if (app->book_count > 0 &&
+        bg_book_index_of(app->book_rows, app->book_count, app->craft_choice) < 0) {
+        app->craft_choice = app->book_rows[0];
+    }
+}
+
 /* The pack and the recipe list share one screen: three rows of slots, hearts
- * under them, then every recipe with its output icon. */
+ * under them, then the recipe book with its output icons. */
 static void render_inventory(App *app) {
     BgUi ui;
     memset(&ui, 0, sizeof(ui));
@@ -3044,6 +3073,7 @@ static void render_inventory(App *app) {
     const float muted[4] = { 0.60f, 0.64f, 0.72f, 1.0f };
     const bool near_table = player_near_table(&app->world, &app->player);
     const bool near_heat = player_near_heat(&app->world, &app->player);
+    book_refresh(app, near_table, near_heat);
 
     const float border[4] = { 0.04f, 0.04f, 0.05f, 0.95f };
     ui_rect(&ui, panel.x - 4.0f, panel.y - 4.0f, panel.w + 8.0f, panel.h + 8.0f, border);
@@ -3129,16 +3159,32 @@ static void render_inventory(App *app) {
     }
 
     const float sub[4] = { 0.86f, 0.82f, 0.60f, 0.95f };
-    ui_text(&ui, panel.x + 20.0f, panel.y + 236.0f, 1.6f, "CRAFTING", sub);
+    ui_text(&ui, panel.x + 20.0f, panel.y + 232.0f, 1.6f, "CRAFTING", sub);
+    char shown[48];
+    snprintf(shown, sizeof(shown), "%d OF %d RECIPES", app->book_count, recipe_count());
+    ui_text(&ui, panel.x + panel.w - 20.0f - ui_text_width(shown, 1.4f), panel.y + 233.0f, 1.4f,
+            shown, muted);
 
-    for (int i = 0; i < recipe_count(); ++i) {
-        const BgRecipe *recipe = recipe_at(i);
+    /* The book's shelves: ALL, what is ready right now, and one per kind. */
+    for (int f = 0; f < BG_BOOK_FILTER_COUNT; ++f) {
+        const UiRect chip = inventory_filter_rect(app, f);
+        draw_button(&ui, chip.x, chip.y, chip.w, chip.h, 1.35f,
+                    bg_book_filter_name((BgBookFilter)f), (int)app->book_filter == f, true);
+    }
+
+    if (app->book_count <= 0) {
+        ui_text_centered(&ui, width * 0.5f, panel.y + 300.0f, 1.6f,
+                         "NOTHING ON THIS SHELF", muted);
+    }
+    for (int row = 0; row < app->book_count; ++row) {
+        const int index = app->book_rows[row];
+        const BgRecipe *recipe = recipe_at(index);
         if (!recipe) {
             continue;
         }
-        const UiRect r = inventory_row_rect(app, i);
+        const UiRect r = inventory_row_rect(app, row);
         const bool can = recipe_can_craft(app->player.inventory, recipe, near_table, near_heat);
-        const bool selected = (i == app->craft_choice);
+        const bool selected = (index == app->craft_choice);
 
         if (selected) {
             const float row_plate[4] = { 0.24f, 0.26f, 0.32f, 0.95f };
@@ -3161,7 +3207,7 @@ static void render_inventory(App *app) {
                      "CLICK A RECIPE TO CRAFT   CLICK AN ITEM TO CARRY IT, CLICK AGAIN TO DROP IT",
                      text_color);
     ui_text_centered(&ui, width * 0.5f, panel.y + panel.h - 18.0f, 1.5f,
-                     "RIGHT CLICK SPLITS   DROP THROWS   R REPAIRS A HELD TOOL   INVENTORY CLOSES",
+                     "RIGHT CLICK SPLITS   DROP THROWS   R REPAIRS   TAB CHANGES SHELF   INVENTORY CLOSES",
                      muted);
 
     if (app->cursor.count > 0) {
@@ -3384,12 +3430,22 @@ static void handle_inventory_input(App *app, GLFWwindow *window) {
         repair_selected(app);
     }
 
-    if (recipe_count() > 0) {
+    /* The recipe book only navigates what its open shelf shows. */
+    book_refresh(app, player_near_table(&app->world, &app->player),
+                 player_near_heat(&app->world, &app->player));
+    if (key_pressed(app, GLFW_KEY_TAB)) {
+        app->book_filter = bg_book_filter_next(app->book_filter);
+        book_refresh(app, player_near_table(&app->world, &app->player),
+                     player_near_heat(&app->world, &app->player));
+    }
+    if (app->book_count > 0) {
         if (key_pressed(app, GLFW_KEY_UP) || key_pressed(app, GLFW_KEY_W)) {
-            app->craft_choice = (app->craft_choice + recipe_count() - 1) % recipe_count();
+            app->craft_choice =
+                bg_book_step(app->book_rows, app->book_count, app->craft_choice, -1);
         }
         if (key_pressed(app, GLFW_KEY_DOWN) || key_pressed(app, GLFW_KEY_S)) {
-            app->craft_choice = (app->craft_choice + 1) % recipe_count();
+            app->craft_choice =
+                bg_book_step(app->book_rows, app->book_count, app->craft_choice, 1);
         }
         if (key_pressed(app, GLFW_KEY_ENTER) || key_pressed(app, GLFW_KEY_KP_ENTER)) {
             craft_selected(app);
@@ -3408,9 +3464,18 @@ static void handle_inventory_input(App *app, GLFWwindow *window) {
         if (right) {
             return;
         }
-        for (int i = 0; i < recipe_count(); ++i) {
-            if (ui_hit(inventory_row_rect(app, i), app->mouse_x, app->mouse_y)) {
-                app->craft_choice = i;
+        for (int f = 0; f < BG_BOOK_FILTER_COUNT; ++f) {
+            if (ui_hit(inventory_filter_rect(app, f), app->mouse_x, app->mouse_y)) {
+                app->book_filter = (BgBookFilter)f;
+                book_refresh(app, player_near_table(&app->world, &app->player),
+                             player_near_heat(&app->world, &app->player));
+                audio_play(BG_SOUND_CLICK);
+                return;
+            }
+        }
+        for (int row = 0; row < app->book_count; ++row) {
+            if (ui_hit(inventory_row_rect(app, row), app->mouse_x, app->mouse_y)) {
+                app->craft_choice = app->book_rows[row];
                 craft_selected(app);
                 quest_check(app);
                 return;
