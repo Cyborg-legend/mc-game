@@ -456,10 +456,12 @@ struct BgPlayer {
     /* Transient, never saved: the last thing that took health. */
     uint8_t last_harm;     /* BgHarm */
     uint8_t last_harm_mob; /* MobType when the harm was a mob */
-    /* Transient state: how far the current fall has dropped, and how long the
-     * head has been under water. Neither is saved. */
+    /* Transient state: how far the current fall has dropped, how long the
+     * head has been under water, and how deep the water around the body is.
+     * None of it is saved. */
     float fall_distance;
     float drown_timer;
+    uint8_t water_depth;
     /* The hunger bar and the work that drains it; see hunger.h. */
     BgHunger hunger;
     BgStack inventory[INVENTORY_SLOTS];

@@ -1,4 +1,5 @@
 #include "bg.h"
+#include "water.h"
 
 #include <math.h>
 
@@ -12,6 +13,11 @@
 
 static bool solid_at(const World *world, int x, int y, int z) {
     return block_collidable(world_get_block(world, x, y, z));
+}
+
+/* The block lookup the water column measurement walks through. */
+static BlockId water_at(void *user, int x, int y, int z) {
+    return world_get_block((const World *)user, x, y, z);
 }
 
 /* True when the player's box would intersect a collidable block at this spot. */
@@ -74,14 +80,25 @@ void player_update(BgPlayer *player, float dt, const BgInput *input,
     const bool was_on_ground = player->on_ground;
     const int foot_x = (int)floorf(player->x);
     const int foot_z = (int)floorf(player->z);
+    const int feet_y = (int)floorf(player->y + 0.2f);
     const bool in_water =
-        block_liquid(world_get_block(world, foot_x, (int)floorf(player->y + 0.2f), foot_z)) ||
+        block_liquid(world_get_block(world, foot_x, feet_y, foot_z)) ||
         block_liquid(world_get_block(world, foot_x, (int)floorf(player->y + 0.9f), foot_z));
     const bool head_under =
         block_liquid(world_get_block(world, foot_x,
                                      (int)floorf(player->y + EYE_HEIGHT), foot_z));
 
+    /* Water has depth: a puddle is waded, a deep column is swum. The column is
+     * measured through the body, so floating on deep water still reads deep. */
+    int water_depth = 0;
     if (in_water) {
+        water_depth = bg_water_column(water_at, (void *)world, foot_x, feet_y, foot_z, 96);
+    }
+    const BgWaterKind water = bg_water_kind(water_depth);
+    const bool swimming = water == BG_WATER_SWIM;
+    player->water_depth = (uint8_t)(water_depth > 255 ? 255 : water_depth);
+
+    if (swimming) {
         /* Buoyancy plus drag: sink slowly, swim up with jump, dive with sprint. */
         player->vy -= GRAVITY * 0.16f * dt;
         player->vy *= 1.0f - 3.2f * dt;
@@ -117,14 +134,17 @@ void player_update(BgPlayer *player, float dt, const BgInput *input,
         wish_z /= length;
     }
 
-    /* A nearly empty bar takes sprinting away; walking always stays. */
-    const bool sprinting = !in_water && action_down(input, bindings, BG_ACTION_SPRINT) &&
+    /* A nearly empty bar takes sprinting away; walking always stays. Deep
+     * water is swum rather than run, so it never sprints. */
+    const bool sprinting = !swimming && action_down(input, bindings, BG_ACTION_SPRINT) &&
                            bg_hunger_sprint_allowed(&player->hunger);
-    const float speed = in_water ? 2.9f : (sprinting ? SPRINT_SPEED : WALK_SPEED);
+    const float speed = (sprinting ? SPRINT_SPEED : WALK_SPEED) *
+                        bg_water_speed_factor(water);
     player->vx = wish_x * speed;
     player->vz = wish_z * speed;
 
-    if (!in_water && action_down(input, bindings, BG_ACTION_JUMP) && player->on_ground) {
+    /* Wading still lets you jump out of the water; swimming uses jump to rise. */
+    if (!swimming && action_down(input, bindings, BG_ACTION_JUMP) && player->on_ground) {
         player->vy = JUMP_SPEED;
         player->on_ground = false;
         bg_hunger_exhaust(&player->hunger, 0.05f);
@@ -202,8 +222,9 @@ void player_update(BgPlayer *player, float dt, const BgInput *input,
         player->fall_distance = 0.0f;
     }
 
-    /* Ten seconds of head-under-water starts to hurt. */
-    if (head_under) {
+    /* Ten seconds of head-under-water starts to hurt, but only where the water
+     * is deep enough to hold you under; a shallow pool is waded, not drowned in. */
+    if (head_under && swimming) {
         player->drown_timer += dt;
         if (player->drown_timer > 12.0f) {
             player->last_harm = BG_HARM_DROWN;

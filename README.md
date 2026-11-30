@@ -72,6 +72,15 @@ and six points of saturation instead of six and four. `F` always spends the
 seared meat first, so cooking is what keeps a long trip fed. A torch is light,
 not heat, so it cannot cook.
 
+Water has depth. A puddle you stand in is waded: your feet stay on the bed, you
+move slower and `Space` jumps you out of it. Three blocks or more of water in
+the column is deep water, where `Space` swims up, `Shift` dives, movement is
+slower still and a head held under starts to drown you. The column is measured
+through the body, so floating on a deep sea counts the water beneath you rather
+than the few blocks over your feet. `src/water.c` holds the rule and the
+headless `water` check covers it; the debug overlay prints the depth as
+`WATER n` while you are wet.
+
 Losing window focus pauses the game and writes the world out, so alt-tabbing
 is always safe.
 

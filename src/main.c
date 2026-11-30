@@ -2721,8 +2721,13 @@ static void render_debug(App *app) {
     char lines[5][128];
     snprintf(lines[0], sizeof(lines[0]), "%.0f FPS   %d DRAW CALLS",
              app->fps > 0.0f ? 1.0f / app->fps : 0.0f, app->renderer.draw_calls);
-    snprintf(lines[1], sizeof(lines[1]), "X %.1f  Y %.1f  Z %.1f  %s", app->player.x,
-             app->player.y, app->player.z, dimension_name(app->world.dimension));
+    char wet[32];
+    wet[0] = '\0';
+    if (app->player.water_depth > 0) {
+        snprintf(wet, sizeof(wet), "  WATER %d", (int)app->player.water_depth);
+    }
+    snprintf(lines[1], sizeof(lines[1]), "X %.1f  Y %.1f  Z %.1f  %s%s", app->player.x,
+             app->player.y, app->player.z, dimension_name(app->world.dimension), wet);
     snprintf(lines[2], sizeof(lines[2]), "%d CHUNKS LOADED   LIGHT %d/%d",
              (int)app->world.count, light >> 4, light & 15);
     snprintf(lines[3], sizeof(lines[3]), "%d MOBS  %d DROPS  FOOD %.0f/20  SEED %llu",
