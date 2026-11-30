@@ -209,6 +209,21 @@ Every block face turns its tile by a quarter and mirrors it according to a
 hash of its world position, so a long merged wall still shows per-block
 variation even though it is drawn as one quad.
 
+## Death
+
+Dying freezes the world behind a card for a couple of seconds, then returns you
+to the spawn (Upperworld) or the gate you came in by (Cinderhold). The pack does
+not come back with you: it is left in a grave — a chest at the spot where you
+fell, holding every stack, wear included. Walk back and open it to recover your
+things, or break it and pick the contents up.
+
+The grave stands on the first open cell above the ground under your feet, so a
+death mid-fall, in a tunnel or in a lake still leaves it somewhere you can stand
+and reach. Dying again on the same spot shares the same grave; whatever no
+longer fits is thrown on the ground beside it, never deleted. A grave is saved
+with the world like any other chest, so it is still there after a reload.
+`src/grave.c` holds the rule and the headless `grave` check covers it.
+
 ## Saves
 
 Worlds live in `worlds/` next to the executable:

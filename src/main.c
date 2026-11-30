@@ -8,6 +8,7 @@
 #include "framecap.h"
 #include "chunkbudget.h"
 #include "remesh.h"
+#include "grave.h"
 #include "uiscale.h"
 #include "windowsize.h"
 #include "worldmeta.h"
@@ -1535,6 +1536,9 @@ static void carry_pack(BgPlayer *to, const BgPlayer *from) {
     to->hunger = from->hunger;
 }
 
+/* Defined beside the meshing helpers, which the grave block needs. */
+static void bury_pack(App *app);
+
 /* The world stops for a moment so a death reads as an event rather than a
  * teleport; respawn does the actual recovery when the card expires. */
 static void begin_death(App *app) {
@@ -1546,6 +1550,8 @@ static void begin_death(App *app) {
     app->open_chest = -1;
     app->mine_progress = 0.0f;
     app->autosave_timer = 0.0f;
+    /* The pack stays where the body fell; only the player comes back. */
+    bury_pack(app);
     audio_play(BG_SOUND_HURT);
 }
 
@@ -1581,6 +1587,16 @@ static void respawn(App *app) {
     if (app->world.dimension == BG_UNDERWORLD) {
         /* There is no camp in the rift realm, so the player comes to on the spot
          * where they fell instead of being pushed inside solid rock. */
+        /* Their own grave now fills the cell they fell in, so step out of it. */
+        for (int i = 0; i < 3; ++i) {
+            const BlockId feet = world_get_block(&app->world, (int)floorf(app->player.x),
+                                                 (int)floorf(app->player.y + 0.5f),
+                                                 (int)floorf(app->player.z));
+            if (!block_collidable(feet)) {
+                break;
+            }
+            app->player.y += 1.0f;
+        }
         set_toast(app, "You come to where you fell.");
         mobs_clear(&app->mobs);
         return;
@@ -1599,7 +1615,7 @@ static void respawn(App *app) {
     }
     app->player.yaw = 1.5707963f;
     app->player.pitch = 0.0f;
-    set_toast(app, "You wake at the spawn.");
+    set_toast(app, "You wake at the spawn. Your grave waits where you fell.");
     mobs_clear(&app->mobs);
     reset_streaming(app);
     stream_around_player(app);
@@ -1803,8 +1819,106 @@ static void pump_remesh(App *app) {
     }
 }
 
+/* The block lookup the grave search walks through. Below the world is bedrock,
+ * so a grave at the bottom of a realm still has something to stand on. */
+static BlockId grave_block_at(void *user, int x, int y, int z) {
+    const World *world = (const World *)user;
+    if (y < 0) {
+        return BG_BEDROCK;
+    }
+    return world_get_block(world, x, y, z);
+}
+
+/* Death rule: the pack goes into a chest where the player fell. Anything the
+ * chest cannot hold is thrown beside it, so a death never deletes an item. */
+static void bury_pack(App *app) {
+    /* A stack carried on the cursor is part of the pack at the moment of death.
+     * It merges into the pack when it fits and is buried on its own otherwise. */
+    BgStack extra = app->cursor;
+    app->cursor.item = BG_AIR;
+    app->cursor.count = 0;
+    app->cursor.damage = 0;
+    if (extra.count > 0) {
+        inventory_add_stack(app->player.inventory, &extra);
+    }
+
+    bool carrying = extra.count > 0;
+    for (int i = 0; i < INVENTORY_SLOTS && !carrying; ++i) {
+        if (app->player.inventory[i].count > 0) {
+            carrying = true;
+        }
+    }
+    if (!carrying) {
+        return;
+    }
+
+    const int death_x = (int)floorf(app->player.x);
+    const int death_y = (int)floorf(app->player.y + 0.5f);
+    const int death_z = (int)floorf(app->player.z);
+    int gx = death_x;
+    int gy = death_y;
+    int gz = death_z;
+
+    BgContainer *grave = NULL;
+    const int top = dimension_top(app->world.dimension) - 1;
+    int grave_x = 0, grave_y = 0, grave_z = 0;
+    if (bg_grave_site(grave_block_at, &app->world, death_x, death_y, death_z, 0, top,
+                      &grave_x, &grave_y, &grave_z)) {
+        /* An existing chest — a previous death on the same spot — is the grave,
+         * so two packs share one marker instead of stacking chests. */
+        if (world_get_block(&app->world, grave_x, grave_y, grave_z) != BG_CHEST) {
+            world_set_block(&app->world, grave_x, grave_y, grave_z, BG_CHEST);
+        }
+        grave = world_container_at(&app->world, grave_x, grave_y, grave_z, true);
+        if (grave) {
+            bg_grave_fill(app->player.inventory, grave->slots, CHEST_SLOTS);
+            if (extra.count > 0) {
+                for (int j = 0; j < CHEST_SLOTS; ++j) {
+                    if (grave->slots[j].count == 0) {
+                        grave->slots[j] = extra;
+                        extra.item = BG_AIR;
+                        extra.count = 0;
+                        extra.damage = 0;
+                        break;
+                    }
+                }
+            }
+        }
+        remesh_near(app, grave_x, grave_y, grave_z);
+        gx = grave_x;
+        gy = grave_y;
+        gz = grave_z;
+    }
+
+    /* Whatever the grave could not take lands on the ground beside it, so a
+     * death never deletes an item. */
+    BgPlayer spot = app->player;
+    spot.x = (float)gx + 0.5f;
+    spot.y = (float)gy + 0.1f;
+    spot.z = (float)gz + 0.5f;
+    spot.vx = spot.vy = spot.vz = 0.0f;
+    for (int i = 0; i < INVENTORY_SLOTS; ++i) {
+        BgStack *slot = &app->player.inventory[i];
+        if (slot->count == 0) {
+            continue;
+        }
+        if (world_drop_item(app->drops, &app->drop_count, &spot, slot->item, slot->count)) {
+            slot->item = BG_AIR;
+            slot->count = 0;
+            slot->damage = 0;
+        }
+    }
+    if (extra.count > 0 &&
+        world_drop_item(app->drops, &app->drop_count, &spot, extra.item, extra.count)) {
+        extra.item = BG_AIR;
+        extra.count = 0;
+        extra.damage = 0;
+    }
+}
+
 /* Starts a brand-new world but leaves the generation to update_loading, which
  * spreads it over frames behind a loading screen. */
+
 static void begin_loading(App *app, Dimension dimension) {
     world_clear(&app->world);
     world_set_dimension(&app->world, dimension);
@@ -2697,9 +2811,12 @@ static void render_death(App *app) {
     ui_text_centered(&ui, width * 0.5f, height * 0.545f, 1.5f, realm, soft);
 
     char note[96];
-    snprintf(note, sizeof(note), "THE PACK COMES BACK WITH YOU IN %d",
-             (int)(app->death_timer + 0.99f));
-    ui_text_centered(&ui, width * 0.5f, height * 0.57f, 1.6f, note, soft);
+    snprintf(note, sizeof(note), "YOUR PACK WAITS IN A GRAVE WHERE YOU FELL");
+    ui_text_centered(&ui, width * 0.5f, height * 0.57f, 1.4f, note, soft);
+
+    char waking[64];
+    snprintf(waking, sizeof(waking), "YOU WAKE IN %d", (int)(app->death_timer + 0.99f));
+    ui_text_centered(&ui, width * 0.5f, height * 0.60f, 1.4f, waking, soft);
 
     renderer_draw_ui(&app->renderer, &ui);
     ui_free(&ui);
