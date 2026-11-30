@@ -96,6 +96,16 @@ puts a mob straight back into a lunge instead of catching it mid-breath.
 `src/mobpacing.c` holds the arithmetic and the headless `mobpacing` check
 covers it.
 
+Three comfort switches close the settings screen: **view bob**, the small rise
+and fall of the eye with each walking step; **screen shake**, the jolt the
+camera takes when something hurts you; and **hurt flash**, the red edge that
+breathes while health is low. All three are on by default and each one turns off
+on its own — with all three off the camera moves only where you point it and
+nothing flashes. The saved settings file keeps the three choices, and an older
+file without them simply inherits the defaults. `src/comfort.c` holds the
+defaults, the toggle rules and the arithmetic for the three effects, and the
+headless `comfort` check covers them.
+
 Losing window focus pauses the game and writes the world out, so alt-tabbing
 is always safe.
 

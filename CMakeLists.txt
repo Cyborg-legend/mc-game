@@ -266,6 +266,13 @@ if(BUILD_TESTING)
     bfc_check(check_mobpacing)
     add_test(NAME mobpacing COMMAND check_mobpacing)
 
+    add_executable(check_comfort
+        ${BFC_ROOT}/tests/check_comfort.c
+        ${BFC_ROOT}/src/comfort.c
+    )
+    bfc_check(check_comfort)
+    add_test(NAME comfort COMMAND check_comfort)
+
     add_executable(check_recipebook
         ${BFC_ROOT}/tests/check_recipebook.c
         ${BFC_ROOT}/src/recipebook.c

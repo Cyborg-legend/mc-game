@@ -10,6 +10,7 @@
 #include "remesh.h"
 #include "grave.h"
 #include "recipebook.h"
+#include "comfort.h"
 #include "uiscale.h"
 #include "windowsize.h"
 #include "worldmeta.h"
@@ -167,6 +168,11 @@ typedef struct App {
      * reaches zero and the player comes back. */
     float death_timer;
     int settings_choice;
+    /* Comfort switches and the effects they gate: the stride clock behind the
+     * view bob, and the seconds left on a hurt jolt. */
+    BgComfort comfort;
+    float bob_phase;
+    float shake_timer;
 
     /* Loose items, a stack held on the inventory cursor, and the open chest. */
     BgDrop drops[MAX_DROPS];
@@ -479,6 +485,9 @@ static void settings_defaults(App *app) {
     app->pack_count = 0;
     app->show_debug = false;
     app->settings_choice = 0;
+    bg_comfort_defaults(&app->comfort);
+    app->bob_phase = 0.0f;
+    app->shake_timer = 0.0f;
 }
 
 static void settings_load(App *app) {
@@ -527,6 +536,12 @@ static void settings_load(App *app) {
             app->window_slot = bg_windowsize_clamp((int)(value + 0.5f));
         } else if (strcmp(key, "ui_scale") == 0) {
             app->ui_scale_slot = bg_uiscale_clamp((int)(value + 0.5f));
+        } else if (strcmp(key, "bob") == 0) {
+            app->comfort.bob = value != 0.0f;
+        } else if (strcmp(key, "shake") == 0) {
+            app->comfort.shake = value != 0.0f;
+        } else if (strcmp(key, "flash") == 0) {
+            app->comfort.flash = value != 0.0f;
         }
     }
     fclose(file);
@@ -539,11 +554,14 @@ static void settings_save(const App *app) {
     }
     fprintf(file,
             "sensitivity %.6f\nfov %.5f\nrender_dist %d\ninvert_y %d\nfullscreen %d\n"
-            "vsync %d\nframe_cap %d\nwindow_slot %d\nui_scale %d\ntexture_pack %s\n",
+            "vsync %d\nframe_cap %d\nwindow_slot %d\nui_scale %d\ntexture_pack %s\n"
+            "bob %d\nshake %d\nflash %d\n",
             (double)app->sensitivity, (double)app->fov, app->render_dist,
             app->invert_y ? 1 : 0, app->fullscreen ? 1 : 0, app->vsync ? 1 : 0,
             app->frame_cap, app->window_slot, app->ui_scale_slot,
-            app->texture_pack[0] ? app->texture_pack : "-");
+            app->texture_pack[0] ? app->texture_pack : "-",
+            app->comfort.bob ? 1 : 0, app->comfort.shake ? 1 : 0,
+            app->comfort.flash ? 1 : 0);
     bindings_write(&app->bindings, file);
     fclose(file);
 }
@@ -829,7 +847,7 @@ static UiRect chest_player_slot_rect(const App *app, int index) {
     return r;
 }
 
-#define SETTINGS_VALUE_ROWS 10
+#define SETTINGS_VALUE_ROWS 13
 
 static int settings_row_count(void) {
     return SETTINGS_VALUE_ROWS + BG_ACTION_COUNT;
@@ -2640,10 +2658,14 @@ static void render_settings(App *app) {
     snprintf(values[7], sizeof(values[7]), "%s", app->fullscreen ? "ON" : "OFF");
     snprintf(values[8], sizeof(values[8]), "%s", app->vsync ? "ON" : "OFF");
     snprintf(values[9], sizeof(values[9]), "%s", bg_framecap_label(app->frame_cap));
+    for (int i = 0; i < BG_COMFORT_COUNT; ++i) {
+        snprintf(values[10 + i], sizeof(values[10 + i]), "%s",
+                 bg_comfort_get(&app->comfort, i) ? "ON" : "OFF");
+    }
     const char *labels[SETTINGS_VALUE_ROWS] = {
         "MOUSE SENSITIVITY", "FIELD OF VIEW", "RENDER DISTANCE", "TEXTURE PACK",
         "WINDOW SIZE", "INTERFACE SCALE", "INVERT LOOK", "FULLSCREEN", "VSYNC",
-        "FRAME CAP (WITHOUT VSYNC)"
+        "FRAME CAP (WITHOUT VSYNC)", "VIEW BOB", "SCREEN SHAKE", "HURT FLASH"
     };
 
     const int rows = settings_row_count();
@@ -2893,6 +2915,33 @@ static void render_compass(App *app) {
     const float x = (float)app->width - ui_text_width(line, 1.5f) - 20.0f;
     ui_text(&ui, x + 1.0f, 93.0f, 1.5f, line, shadow);
     ui_text(&ui, x, 92.0f, 1.5f, line, color);
+    renderer_draw_ui(&app->renderer, &ui);
+    ui_free(&ui);
+}
+
+/* A red edge that grows as health runs low, drawn under the HUD so the hearts
+ * stay readable. Switched off, or at full health, it draws nothing at all. */
+static void render_hurt_flash(App *app) {
+    if (app->death_timer > 0.0f) {
+        return;
+    }
+    const float alpha = bg_comfort_flash_alpha(app->player.health, app->time,
+                                               app->comfort.flash);
+    if (alpha <= 0.001f) {
+        return;
+    }
+    BgUi ui;
+    memset(&ui, 0, sizeof(ui));
+    const float w = (float)app->width;
+    const float h = (float)app->height;
+    const float wash[4] = { 0.55f, 0.04f, 0.03f, alpha * 0.20f };
+    ui_rect(&ui, 0.0f, 0.0f, w, h, wash);
+    const float edge = 64.0f;
+    const float band[4] = { 0.62f, 0.05f, 0.04f, alpha };
+    ui_rect(&ui, 0.0f, 0.0f, w, edge, band);
+    ui_rect(&ui, 0.0f, h - edge, w, edge, band);
+    ui_rect(&ui, 0.0f, 0.0f, edge, h, band);
+    ui_rect(&ui, w - edge, 0.0f, edge, h, band);
     renderer_draw_ui(&app->renderer, &ui);
     ui_free(&ui);
 }
@@ -3981,6 +4030,15 @@ static void handle_settings_input(App *app, GLFWwindow *window) {
         glfwSwapInterval(app->vsync ? 1 : 0);
     } else if (choice == 9 && (change != 0 || toggle)) {
         app->frame_cap = bg_framecap_next(app->frame_cap);
+    } else if (choice >= 10 && choice < SETTINGS_VALUE_ROWS && (change != 0 || toggle)) {
+        /* The comfort rows toggle just like the other on/off rows, and the toast
+         * spells out what the view is doing now. */
+        const int which = choice - 10;
+        bg_comfort_toggle(&app->comfort, which);
+        char message[64];
+        snprintf(message, sizeof(message), "%s %s", bg_comfort_name(which),
+                 bg_comfort_get(&app->comfort, which) ? "ON" : "OFF");
+        set_toast(app, message);
     }
     settings_save(app);
 }
@@ -4398,6 +4456,12 @@ static void step_physics(App *app, float dt) {
         app->prev_z = app->player.z;
         player_update(&app->player, (float)BG_PHYSICS_STEP, &app->input, &app->bindings,
                       &app->world);
+        /* The stride clock follows the ground actually covered, so the sway is
+         * tied to walking rather than to the frame rate. */
+        const float walked_x = app->player.x - app->prev_x;
+        const float walked_z = app->player.z - app->prev_z;
+        app->bob_phase +=
+            bg_comfort_bob_advance(sqrtf(walked_x * walked_x + walked_z * walked_z));
         const BgHungerTick hunger =
             bg_hunger_tick(&app->player.hunger, app->player.health, 20, (float)BG_PHYSICS_STEP);
         if (hunger.heal > 0) {
@@ -4416,6 +4480,7 @@ static void step_physics(App *app, float dt) {
                      (float)BG_PHYSICS_STEP);
         if (app->player.health < health_before) {
             audio_play(BG_SOUND_HURT);
+            app->shake_timer = BG_COMFORT_SHAKE_SECONDS;
         }
     }
 }
@@ -4469,6 +4534,13 @@ static void update_playing(App *app, float dt, GLFWwindow *window) {
 
     if (app->mine_hint_timer > 0.0f) {
         app->mine_hint_timer -= dt;
+    }
+
+    if (app->shake_timer > 0.0f) {
+        app->shake_timer -= dt;
+        if (app->shake_timer < 0.0f) {
+            app->shake_timer = 0.0f;
+        }
     }
 
     if (action_pressed(app, BG_ACTION_INVENTORY)) {
@@ -4765,9 +4837,22 @@ static void draw_world(App *app) {
     camera.x = bg_lerp(app->prev_x, app->player.x, alpha);
     camera.y = bg_lerp(app->prev_y, app->player.y, alpha) + EYE_HEIGHT;
     camera.z = bg_lerp(app->prev_z, app->player.z, alpha);
+    /* Both comfort effects are pure camera offsets, so switching them off leaves
+     * the view exactly where it would have been without them. */
+    const float walk_speed =
+        sqrtf(app->player.vx * app->player.vx + app->player.vz * app->player.vz);
+    const BgBob bob = bg_comfort_bob(app->bob_phase, walk_speed, app->comfort.bob);
+    if (bob.height != 0.0f || bob.sideways != 0.0f) {
+        camera.y += bob.height;
+        camera.x += -sinf(app->player.yaw) * bob.sideways;
+        camera.z += cosf(app->player.yaw) * bob.sideways;
+    }
     camera.alpha = alpha;
     camera.yaw = app->player.yaw;
     camera.pitch = app->player.pitch;
+    const BgShake shake = bg_comfort_shake(app->shake_timer, app->comfort.shake);
+    camera.yaw += shake.yaw;
+    camera.pitch += shake.pitch;
     camera.fov = app->fov;
     camera.aspect = app->frame_height > 0
                         ? (float)app->frame_width / (float)app->frame_height
@@ -4936,6 +5021,7 @@ int main(void) {
             render_loading(&g_app);
         } else {
             draw_world(&g_app);
+            render_hurt_flash(&g_app);
             renderer_draw_hud(&g_app.renderer, &g_app.player);
             render_mining(&g_app);
             render_toast(&g_app);
