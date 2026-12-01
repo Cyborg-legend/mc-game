@@ -15,6 +15,7 @@
 #include "gamepad.h"
 #include "volume.h"
 #include "backup.h"
+#include "helppanel.h"
 #include "uiscale.h"
 #include "windowsize.h"
 #include "worldmeta.h"
@@ -176,6 +177,10 @@ typedef struct App {
     int pack_count;
     int pack_choice;
     bool show_debug;
+    /* The controls panel, opened over the pause screen and paged when the
+     * window is too short to show every row. */
+    bool show_help;
+    int help_page;
     float fps;
     float autosave_timer;
     /* Counts down while the death card is up; the world is frozen until it
@@ -2535,6 +2540,7 @@ static void travel_from_cinderhold(App *app) {
 static void save_and_title(App *app, GLFWwindow *window) {
     save_active_world(app);
     app->show_inventory = false;
+    app->show_help = false;
     app->open_chest = -1;
     app->mine_progress = 0.0f;
     app->state = STATE_TITLE;
@@ -2853,6 +2859,88 @@ static void render_create(App *app) {
     ui_free(&ui);
 }
 
+/* ------------------------------------------------------- controls panel */
+
+/* The panel takes the middle of the screen; the row count follows from how
+ * much of it is left once the header and the footer have their space. */
+static float help_panel_height(const App *app) {
+    return (float)app->height * 0.60f;
+}
+
+static int help_rows_per_column(const App *app) {
+    return bg_help_rows_per_column((int)help_panel_height(app) - 104);
+}
+
+static int help_row_count(const App *app) {
+    BgHelpRow rows[BG_HELP_MAX_ROWS];
+    return bg_help_rows(&app->bindings, rows, BG_HELP_MAX_ROWS);
+}
+
+static int help_page_count(const App *app) {
+    return bg_help_pages(help_row_count(app), help_rows_per_column(app));
+}
+
+/* Two columns of label and current key, built from the live bindings so a key
+ * the player changed in Settings shows up here without another table to keep
+ * in step. */
+static void render_help_panel(BgUi *ui, App *app, float width, float height) {
+    BgHelpRow rows[BG_HELP_MAX_ROWS];
+    const int count = bg_help_rows(&app->bindings, rows, BG_HELP_MAX_ROWS);
+    const int per_column = help_rows_per_column(app);
+    const int pages = bg_help_pages(count, per_column);
+    const int page = bg_help_clamp_page(app->help_page, pages);
+    const int page_rows = bg_help_page_rows(per_column);
+
+    float panel_w = width - 120.0f;
+    if (panel_w > 760.0f) {
+        panel_w = 760.0f;
+    }
+    if (panel_w < 320.0f) {
+        panel_w = 320.0f;
+    }
+    const float x = (width - panel_w) * 0.5f;
+    const float y = height * 0.20f;
+    const float h = help_panel_height(app);
+
+    const float frame[4] = { 0.04f, 0.04f, 0.05f, 0.96f };
+    const float fill[4] = { 0.16f, 0.17f, 0.20f, 1.0f };
+    const float rule[4] = { 0.42f, 0.44f, 0.50f, 0.85f };
+    const float title_color[4] = { 0.98f, 0.90f, 0.62f, 1.0f };
+    const float text_color[4] = { 0.92f, 0.94f, 0.98f, 1.0f };
+    const float muted[4] = { 0.68f, 0.71f, 0.78f, 1.0f };
+
+    ui_rect(ui, x - 3.0f, y - 3.0f, panel_w + 6.0f, h + 6.0f, frame);
+    ui_rect(ui, x, y, panel_w, h, fill);
+    ui_text(ui, x + 24.0f, y + 12.0f, 2.4f, "CONTROLS", title_color);
+    if (pages > 1) {
+        char indicator[24];
+        snprintf(indicator, sizeof(indicator), "PAGE %d / %d", page + 1, pages);
+        ui_text(ui, x + panel_w - 24.0f - ui_text_width(indicator, 1.4f), y + 18.0f, 1.4f,
+                indicator, muted);
+    }
+    ui_rect(ui, x + 20.0f, y + 44.0f, panel_w - 40.0f, 2.0f, rule);
+
+    const float column_w = panel_w / (float)BG_HELP_COLUMNS;
+    const float scale = 1.6f;
+    for (int i = 0; i < page_rows; ++i) {
+        const int index = page * page_rows + i;
+        if (index >= count) {
+            break;
+        }
+        const int column = bg_help_row_column(index, per_column);
+        const int line = bg_help_row_line(index, per_column);
+        const float row_x = x + 20.0f + (float)column * column_w;
+        const float row_y = y + 60.0f + (float)line * (float)BG_HELP_PITCH;
+        ui_text(ui, row_x, row_y, scale, rows[index].label, text_color);
+        ui_text(ui, row_x + column_w - 40.0f - ui_text_width(rows[index].key, scale), row_y,
+                scale, rows[index].key, title_color);
+    }
+
+    ui_text_centered(ui, width * 0.5f, y + h - 26.0f, 1.4f,
+                     pages > 1 ? "LEFT / RIGHT PAGES   H OR ESC CLOSES" : "H OR ESC CLOSES",
+                     muted);
+}
+
 static void render_pause(App *app) {
     BgUi ui;
     memset(&ui, 0, sizeof(ui));
@@ -2865,19 +2953,25 @@ static void render_pause(App *app) {
     const float title[4] = { 0.98f, 0.92f, 0.72f, 1.0f };
     draw_shadowed_centered(&ui, width * 0.5f, height * 0.14f, 5.0f, "GAME PAUSED", title);
 
-    const char *labels[4] = { "BACK TO GAME", "SAVE AND QUIT TO TITLE", "SETTINGS",
-                              "QUIT TO DESKTOP" };
-    for (int i = 0; i < 4; ++i) {
-        const UiRect r = pause_button_rect(app, i);
-        draw_button(&ui, r.x, r.y, r.w, r.h, 2.4f, labels[i], i == app->pause_choice, true);
-    }
+    if (app->show_help) {
+        render_help_panel(&ui, app, width, height);
+    } else {
+        const char *labels[4] = { "BACK TO GAME", "SAVE AND QUIT TO TITLE", "SETTINGS",
+                                  "QUIT TO DESKTOP" };
+        for (int i = 0; i < 4; ++i) {
+            const UiRect r = pause_button_rect(app, i);
+            draw_button(&ui, r.x, r.y, r.w, r.h, 2.4f, labels[i], i == app->pause_choice, true);
+        }
 
-    char where[128];
-    snprintf(where, sizeof(where), "%s   X %.1f   Y %.1f   Z %.1f",
-             dimension_name(app->world.dimension), app->player.x, app->player.y,
-             app->player.z);
-    const float soft[4] = { 0.78f, 0.82f, 0.90f, 0.85f };
-    ui_text_centered(&ui, width * 0.5f, height - 52.0f, 1.6f, where, soft);
+        char where[128];
+        snprintf(where, sizeof(where), "%s   X %.1f   Y %.1f   Z %.1f",
+                 dimension_name(app->world.dimension), app->player.x, app->player.y,
+                 app->player.z);
+        const float soft[4] = { 0.78f, 0.82f, 0.90f, 0.85f };
+        ui_text_centered(&ui, width * 0.5f, height - 52.0f, 1.6f, where, soft);
+        ui_text_centered(&ui, width * 0.5f, height - 30.0f, 1.5f,
+                         "H SHOWS ALL CONTROLS   ESC RESUMES", soft);
+    }
 
     renderer_draw_ui(&app->renderer, &ui);
     ui_free(&ui);
@@ -4518,6 +4612,22 @@ static void handle_create_input(App *app, GLFWwindow *window) {
 }
 
 static void handle_pause_input(App *app, GLFWwindow *window) {
+    if (app->show_help) {
+        const int pages = help_page_count(app);
+        if (key_pressed(app, GLFW_KEY_LEFT) || key_pressed(app, GLFW_KEY_A)) {
+            app->help_page = bg_help_clamp_page(app->help_page - 1, pages);
+        }
+        if (key_pressed(app, GLFW_KEY_RIGHT) || key_pressed(app, GLFW_KEY_D)) {
+            app->help_page = bg_help_clamp_page(app->help_page + 1, pages);
+        }
+        /* The first ESC closes the panel; the game stays paused. */
+        if (key_pressed(app, GLFW_KEY_H) || key_pressed(app, GLFW_KEY_ESCAPE) ||
+            key_pressed(app, GLFW_KEY_ENTER) || key_pressed(app, GLFW_KEY_KP_ENTER)) {
+            app->show_help = false;
+        }
+        return;
+    }
+
     for (int i = 0; i < 4; ++i) {
         if (ui_hit(pause_button_rect(app, i), app->mouse_x, app->mouse_y)) {
             app->pause_choice = i;
@@ -4529,8 +4639,14 @@ static void handle_pause_input(App *app, GLFWwindow *window) {
     if (key_pressed(app, GLFW_KEY_DOWN) || key_pressed(app, GLFW_KEY_S)) {
         app->pause_choice = (app->pause_choice + 1) % 4;
     }
+    if (key_pressed(app, GLFW_KEY_H)) {
+        app->show_help = true;
+        app->help_page = 0;
+        return;
+    }
     if (key_pressed(app, GLFW_KEY_ESCAPE)) {
         app->state = STATE_PLAYING;
+        app->show_help = false;
         set_cursor_captured(window, true);
         return;
     }
@@ -4549,6 +4665,7 @@ static void handle_pause_input(App *app, GLFWwindow *window) {
     }
     if (app->pause_choice == 0) {
         app->state = STATE_PLAYING;
+        app->show_help = false;
         set_cursor_captured(window, true);
     } else if (app->pause_choice == 1) {
         save_and_title(app, window);
@@ -4807,6 +4924,19 @@ static void update_playing(App *app, float dt, GLFWwindow *window) {
         if (app->player.health <= 0) {
             begin_death(app);
         }
+        return;
+    }
+
+    /* The controls panel pauses with it, so nothing can hurt the player while
+     * they are reading their own keys. */
+    if (key_pressed(app, GLFW_KEY_H)) {
+        app->state = STATE_PAUSED;
+        app->pause_choice = 0;
+        app->show_help = true;
+        app->help_page = 0;
+        app->show_inventory = false;
+        app->mine_progress = 0.0f;
+        set_cursor_captured(window, false);
         return;
     }
 

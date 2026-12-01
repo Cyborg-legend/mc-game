@@ -316,6 +316,14 @@ if(BUILD_TESTING)
     bfc_check(check_backup)
     add_test(NAME backup COMMAND check_backup)
 
+    add_executable(check_helppanel
+        ${BFC_ROOT}/tests/check_helppanel.c
+        ${BFC_ROOT}/src/helppanel.c
+        ${BFC_ROOT}/src/bindings.c
+    )
+    bfc_check(check_helppanel)
+    add_test(NAME helppanel COMMAND check_helppanel)
+
     add_executable(check_worldgen
         ${BFC_ROOT}/tests/check_worldgen.c
         ${BFC_ROOT}/src/world.c

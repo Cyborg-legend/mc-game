@@ -34,7 +34,16 @@ finally pays out something to play with.
 | Shift + click | Move a whole stack between the chest and your pack |
 | `F2` | Save a screenshot to `screenshots/` |
 | `F3` | Debug overlay |
+| `H` | Controls panel (pauses the game) |
 | `Esc` | Pause (saves on quit) |
+
+`H` opens a **controls panel** over the pause screen: every action with the key it
+is actually bound to, plus the fixed mouse and keyboard controls. It reads the
+live bindings, so a key changed in Settings shows the new name, and it pauses the
+game while it is open. A window too short for every row pages the panel with
+left and right. `H` or `Esc` closes it, and `H` again from the pause menu opens
+it. `src/helppanel.c` builds the rows and the page arithmetic, and the headless
+`helppanel` check covers both.
 
 Walk, sprint, jump, inventory, drop and eat can be rebound in **Settings →
 Controls**: pick the row, press Enter, then press the new key. Backspace resets
