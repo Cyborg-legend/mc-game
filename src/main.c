@@ -8,6 +8,7 @@
 #include "framecap.h"
 #include "framestats.h"
 #include "chunkbudget.h"
+#include "framegovernor.h"
 #include "remesh.h"
 #include "grave.h"
 #include "recipebook.h"
@@ -187,6 +188,9 @@ typedef struct App {
     float fps;
     /* Frame time against the budget, for the debug overlay. */
     BgFrameStats frame_stats;
+    /* How much of that budget the chunk pumps may spend, learned from the
+     * frames that actually happened. */
+    BgGovernor governor;
     float autosave_timer;
     /* Counts down while the death card is up; the world is frozen until it
      * reaches zero and the player comes back. */
@@ -616,6 +620,7 @@ static void settings_defaults(App *app) {
     app->vsync = true;
     app->frame_cap = 3; /* 144 FPS when VSync is off */
     framestats_init(&app->frame_stats, 0);
+    bg_governor_reset(&app->governor);
     app->window_slot = bg_windowsize_find(1280, 720);
     if (app->window_slot < 0) {
         app->window_slot = 0;
@@ -1776,6 +1781,8 @@ static void reset_streaming(App *app) {
     renderer_clear_chunks(&app->renderer);
     /* The queued chunks belong to the world that just left the screen. */
     bg_remesh_clear(&app->remesh);
+    /* The slice was learned on a different scene, so it starts full again. */
+    bg_governor_reset(&app->governor);
     app->last_cx = 0x7FFFFFF;
     app->last_cz = 0x7FFFFFF;
 }
@@ -1973,7 +1980,7 @@ static void pump_generated_chunks(App *app) {
      * waits for the next frame. */
     const int hz = app->vsync ? 0 : bg_framecap_hz(app->frame_cap);
     const double target = hz > 0 ? 1.0 / (double)hz : 1.0 / 60.0;
-    const double limit = bg_chunkbudget_limit(target);
+    const double limit = bg_governor_limit(&app->governor, target);
     const double start = glfwGetTime();
     BgChunkResult result;
     int adopted = 0;
@@ -2107,7 +2114,7 @@ static void pump_remesh(App *app) {
     }
     const int hz = app->vsync ? 0 : bg_framecap_hz(app->frame_cap);
     const double target = hz > 0 ? 1.0 / (double)hz : 1.0 / 60.0;
-    const double limit = bg_chunkbudget_limit(target);
+    const double limit = bg_governor_limit(&app->governor, target);
     const double start = glfwGetTime();
     BgRemeshKey key;
     int meshed = 0;
@@ -5569,7 +5576,14 @@ int main(void) {
          * work the game did. The budget follows VSync and the frame cap. */
         framestats_set_budget(&g_app.frame_stats,
                               g_app.vsync ? 0 : bg_framecap_hz(g_app.frame_cap));
-        framestats_push(&g_app.frame_stats, glfwGetTime() - frame_start);
+        const double frame_seconds = glfwGetTime() - frame_start;
+        framestats_push(&g_app.frame_stats, frame_seconds);
+        /* Only play runs the chunk pumps; a menu frame would otherwise teach
+         * the governor about time it never spends on terrain. */
+        if (g_app.state == STATE_PLAYING) {
+            bg_governor_frame(&g_app.governor, frame_seconds,
+                              1.0 / (double)framestats_budget_hz(&g_app.frame_stats));
+        }
 
         glfwSwapBuffers(window);
 

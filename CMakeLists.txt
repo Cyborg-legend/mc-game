@@ -210,6 +210,14 @@ if(BUILD_TESTING)
     bfc_check(check_framestats)
     add_test(NAME framestats COMMAND check_framestats)
 
+    add_executable(check_framegovernor
+        ${BFC_ROOT}/tests/check_framegovernor.c
+        ${BFC_ROOT}/src/framegovernor.c
+        ${BFC_ROOT}/src/chunkbudget.c
+    )
+    bfc_check(check_framegovernor)
+    add_test(NAME framegovernor COMMAND check_framegovernor)
+
     add_executable(check_worldmeta
         ${BFC_ROOT}/tests/check_worldmeta.c
         ${BFC_ROOT}/src/worldmeta.c

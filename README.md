@@ -131,11 +131,22 @@ applies while VSync is off, where it stops the game rendering as fast as the
 graphics card allows.
 
 The debug overlay (`F3`) also measures **frame time against the budget**: the
-mean and the peak of the last two seconds and how many of those frames ran over
-the budget (the frame cap, or 60 Hz when VSync is on). A mean alone hides a
-hitch, so the peak and the over count are what make a stutter visible while
-building. `src/framestats.c` keeps the window and `framestats_label` writes the
-row, and the headless `framestats` check covers it.
+mean and the peak of the last 120 frames (about two seconds at 60 Hz) and how
+many of those frames ran over the budget (the frame cap, or 60 Hz when VSync is
+on). A mean alone hides a hitch, so the peak and the over count are what make a
+stutter visible while building. `src/framestats.c` keeps the window and
+`framestats_label` writes the row, and the headless `framestats` check covers it.
+
+Those measurements also decide how much of a frame the chunk pumps may spend.
+The per-frame slice for adopting and remeshing chunks is a fixed share of the
+frame budget, and on a slower machine that share can be most of the work a frame
+has time for. `src/framegovernor.c` watches every thirtieth frame: if more than
+a tenth of those frames missed the budget it halves the slice, down to an eighth
+of it, and if none missed and the mean stayed under four fifths of the budget it
+grows the slice back in smaller steps. A new world starts at the full slice, and
+the first chunk of any frame is still always allowed, so progress cannot stall.
+The headless `framegovernor` check covers the cut, the hold, the recovery and
+the bounds.
 
 A tool's remaining life shows in its slot's wear bar, in a hover tooltip in the
 inventory and chest, and as a warning above the hotbar once it is down to its
