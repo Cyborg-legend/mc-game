@@ -938,7 +938,6 @@ static bool worlds_row_shown(const App *app, int index) {
     return bg_scrollwindow_visible(app->world_scroll, index, app->world_count,
                                   worlds_visible_rows(app));
 }
-}
 
 static UiRect inventory_panel_rect(const App *app) {
     UiRect r;
@@ -3955,10 +3954,11 @@ static void handle_inventory_input(App *app, GLFWwindow *window) {
     }
 
     /* Shift turns a craft into craft-all, the same way it turns a click into a
-     * whole stack. */
-    const bool shift = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
-                       glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
-    const int batches = shift ? BG_CRAFT_MAX_BATCHES : 1;
+     * whole stack. Named apart from the slot-shift below, which is a different
+     * gesture in the same screen. */
+    const bool bulk_craft = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+                            glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+    const int batches = bulk_craft ? BG_CRAFT_MAX_BATCHES : 1;
 
     if (key_pressed(app, GLFW_KEY_T) ||
         (app->input.mouse[0] && ui_hit(inventory_sort_rect(app), app->mouse_x, app->mouse_y))) {
