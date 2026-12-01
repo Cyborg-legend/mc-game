@@ -340,6 +340,23 @@ if(BUILD_TESTING)
     bfc_check(check_transfer)
     add_test(NAME transfer COMMAND check_transfer)
 
+    # Writes one save in every historical layout and loads it with the real
+    # loader, so a layout change cannot silently strand an old world.
+    add_executable(check_saveformat
+        ${BFC_ROOT}/tests/check_saveformat.c
+        ${BFC_ROOT}/src/save.c
+        ${BFC_ROOT}/src/world.c
+        ${BFC_ROOT}/src/inventory.c
+        ${BFC_ROOT}/src/hunger.c
+        ${BFC_ROOT}/src/water.c
+        ${BFC_ROOT}/src/chunkcodec.c
+        ${BFC_ROOT}/src/backup.c
+        ${BFC_ROOT}/src/player.c
+        ${BFC_ROOT}/src/bindings.c
+    )
+    bfc_check(check_saveformat)
+    add_test(NAME saveformat COMMAND check_saveformat)
+
     add_executable(check_worldgen
         ${BFC_ROOT}/tests/check_worldgen.c
         ${BFC_ROOT}/src/world.c

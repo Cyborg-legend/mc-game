@@ -22,6 +22,10 @@ static int row_is(const BgHelpRow *row, const char *label, const char *key) {
     return strcmp(row->label, label) == 0 && strcmp(row->key, key) == 0;
 }
 
+static int pad_is(const BgHelpRow *row, const char *pad) {
+    return strcmp(row->pad, pad) == 0;
+}
+
 int main(void) {
     const int total = BG_ACTION_COUNT + 8;
 
@@ -42,6 +46,17 @@ int main(void) {
     expect(row_is(&rows[7], "DROP", "Q"), "drop shows Q");
     expect(row_is(&rows[8], "EAT", "F"), "eat shows F");
 
+    /* --- and the pad button that does the same thing --- */
+    expect(pad_is(&rows[0], "L STICK"), "forward is the left stick");
+    expect(pad_is(&rows[1], "L STICK"), "back is the left stick");
+    expect(pad_is(&rows[2], "L STICK"), "left is the left stick");
+    expect(pad_is(&rows[3], "L STICK"), "right is the left stick");
+    expect(pad_is(&rows[4], "A"), "jump is A");
+    expect(pad_is(&rows[5], "B"), "sprint is B");
+    expect(pad_is(&rows[6], "Y"), "inventory is Y");
+    expect(pad_is(&rows[7], "LB"), "drop is the left bumper");
+    expect(pad_is(&rows[8], "X"), "eat is X");
+
     /* --- the fixed controls come after them --- */
     const int fixed_first = BG_ACTION_COUNT;
     expect(row_is(&rows[fixed_first], "MINE / ATTACK", "L MOUSE"), "mining is the left button");
@@ -53,6 +68,23 @@ int main(void) {
     expect(row_is(&rows[fixed_first + 5], "DEBUG OVERLAY", "F3"), "debug is F3");
     expect(row_is(&rows[fixed_first + 6], "CONTROLS", "H"), "the panel says how to open itself");
     expect(row_is(&rows[fixed_first + 7], "PAUSE", "ESC"), "pause is ESC");
+    expect(pad_is(&rows[fixed_first], "LT"), "mining is the left trigger");
+    expect(pad_is(&rows[fixed_first + 1], "RT"), "placing is the right trigger");
+    expect(pad_is(&rows[fixed_first + 2], "D-PAD"), "the hotbar is the d-pad");
+    expect(pad_is(&rows[fixed_first + 3], ""), "sorting has no pad button");
+    expect(pad_is(&rows[fixed_first + 4], ""), "screenshots have no pad button");
+    expect(pad_is(&rows[fixed_first + 5], "BACK"), "debug is Back");
+    expect(pad_is(&rows[fixed_first + 6], "GUIDE/L3"), "the panel is Guide or a stick click");
+    expect(pad_is(&rows[fixed_first + 7], "START"), "pause is Start");
+
+    /* Every pad label must fit the row's fixed buffer. */
+    int pads_fit = 1;
+    for (int i = 0; i < count; ++i) {
+        if (strlen(rows[i].pad) >= BG_HELP_PAD_MAX) {
+            pads_fit = 0;
+        }
+    }
+    expect(pads_fit, "every pad label fits its field");
 
     /* --- a rebound key is the one shown --- */
     expect(bindings_assign(&bindings, BG_ACTION_FORWARD, 'K'), "forward is rebound to K");
@@ -60,6 +92,17 @@ int main(void) {
     count = bg_help_rows(&bindings, rows, BG_HELP_MAX_ROWS);
     expect(row_is(&rows[0], "FORWARD", "K"), "the panel follows a rebound action");
     expect(row_is(&rows[5], "SPRINT", "R SHIFT"), "and a rebound modifier key");
+    expect(pad_is(&rows[0], "L STICK"), "while the pad button stays put");
+    expect(pad_is(&rows[5], "B"), "because pad buttons cannot be rebound");
+
+    /* --- the pad label on its own --- */
+    char pad[BG_HELP_PAD_MAX];
+    expect(strcmp(bg_help_pad_label(BG_ACTION_INVENTORY, pad, sizeof(pad)), "Y") == 0,
+           "the pad label of an action");
+    expect(strcmp(bg_help_pad_label(-1, pad, sizeof(pad)), "") == 0, "no action, no pad button");
+    expect(strcmp(bg_help_pad_label(BG_ACTION_COUNT, pad, sizeof(pad)), "") == 0,
+           "one past the last action has no pad button");
+    expect(strcmp(bg_help_pad_label(0, pad, 0), "") == 0, "a zero buffer returns empty text");
 
     /* --- an action with no key is shown as unbound, not as key 0 --- */
     bindings.keys[BG_ACTION_DROP] = 0;
@@ -70,6 +113,7 @@ int main(void) {
     count = bg_help_rows(NULL, rows, BG_HELP_MAX_ROWS);
     expect(count == total, "the fixed controls survive a missing table");
     expect(row_is(&rows[0], "FORWARD", "UNBOUND"), "and every action reads UNBOUND");
+    expect(pad_is(&rows[0], "L STICK"), "but its pad button is still listed");
 
     /* --- the row cap is honoured --- */
     expect(bg_help_rows(&bindings, rows, 3) == 3, "a short buffer takes three rows");

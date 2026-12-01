@@ -2,19 +2,28 @@
 
 #include <stdio.h>
 
-/* Controls the player cannot rebind: they are fixed keys or mouse buttons. */
+/* Controls the player cannot rebind: they are fixed keys, mouse buttons or pad
+ * buttons. `pad` is the gamepad face, shoulder or menu button that does the
+ * same thing; an empty string means the pad has no button for it. */
 static const struct {
     const char *label;
     const char *key;
+    const char *pad;
 } kFixedRows[] = {
-    { "MINE / ATTACK", "L MOUSE" },
-    { "PLACE / USE", "R MOUSE" },
-    { "HOTBAR SLOT", "1-9 / WHEEL" },
-    { "SORT ITEMS", "T" },
-    { "SCREENSHOT", "F2" },
-    { "DEBUG OVERLAY", "F3" },
-    { "CONTROLS", "H" },
-    { "PAUSE", "ESC" }
+    { "MINE / ATTACK", "L MOUSE", "LT" },
+    { "PLACE / USE", "R MOUSE", "RT" },
+    { "HOTBAR SLOT", "1-9 / WHEEL", "D-PAD" },
+    { "SORT ITEMS", "T", "" },
+    { "SCREENSHOT", "F2", "" },
+    { "DEBUG OVERLAY", "F3", "BACK" },
+    { "CONTROLS", "H", "GUIDE/L3" },
+    { "PAUSE", "ESC", "START" }
+};
+
+/* The pad button each rebindable action answers to, in action order. These come
+ * from the pad decode table in gamepad.c, which is fixed. */
+static const char *const kActionPads[BG_ACTION_COUNT] = {
+    "L STICK", "L STICK", "L STICK", "L STICK", "A", "B", "Y", "LB", "X"
 };
 
 #define FIXED_ROWS ((int)(sizeof(kFixedRows) / sizeof(kFixedRows[0])))
@@ -24,6 +33,18 @@ static void copy_text(char *out, size_t size, const char *text) {
         return;
     }
     snprintf(out, size, "%s", text ? text : "");
+}
+
+const char *bg_help_pad_label(int action, char *out, size_t size) {
+    if (!out || size == 0) {
+        return "";
+    }
+    if (action < 0 || action >= BG_ACTION_COUNT) {
+        copy_text(out, size, "");
+        return out;
+    }
+    copy_text(out, size, kActionPads[action]);
+    return out;
 }
 
 const char *bg_help_key_label(const BgBindings *bindings, int action, char *out, size_t size) {
@@ -47,12 +68,14 @@ int bg_help_rows(const BgBindings *bindings, BgHelpRow *rows, int max_rows) {
         BgHelpRow *row = &rows[count++];
         copy_text(row->label, sizeof(row->label), bindings_action_name(action));
         bg_help_key_label(bindings, action, row->key, sizeof(row->key));
+        bg_help_pad_label(action, row->pad, sizeof(row->pad));
         row->action = action;
     }
     for (int i = 0; i < FIXED_ROWS && count < max_rows; ++i) {
         BgHelpRow *row = &rows[count++];
         copy_text(row->label, sizeof(row->label), kFixedRows[i].label);
         copy_text(row->key, sizeof(row->key), kFixedRows[i].key);
+        copy_text(row->pad, sizeof(row->pad), kFixedRows[i].pad);
         row->action = -1;
     }
     return count;

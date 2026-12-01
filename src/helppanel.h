@@ -6,8 +6,9 @@
 #include "bindings.h"
 
 /* The in-game controls panel. Rows are built from the live bindings, so a key
- * the player rebound shows its new name, and the panel pages instead of
- * scrolling when the window is too short for every row.
+ * the player rebound shows its new name, and each row also carries the gamepad
+ * button that does the same thing. The panel pages instead of scrolling when
+ * the window is too short for every row.
  *
  * Building rows and placing them on a page is plain string and integer work,
  * so the headless `helppanel` check covers it without a window or a GPU. */
@@ -16,12 +17,14 @@
 #define BG_HELP_MAX_ROWS 32
 #define BG_HELP_LABEL_MAX 28
 #define BG_HELP_KEY_MAX 16
+#define BG_HELP_PAD_MAX 16
 #define BG_HELP_PITCH 26 /* layout pixels between two rows */
 
 typedef struct {
     char label[BG_HELP_LABEL_MAX];
     char key[BG_HELP_KEY_MAX];
-    int action; /* BG_ACTION_*, or -1 for a control that cannot be rebound */
+    char pad[BG_HELP_PAD_MAX]; /* gamepad button, empty when there is none */
+    int action;                /* BG_ACTION_*, or -1 for a fixed control */
 } BgHelpRow;
 
 /* Fills `rows` with the rebindable actions in their table order, then the fixed
@@ -32,6 +35,10 @@ int bg_help_rows(const BgBindings *bindings, BgHelpRow *rows, int max_rows);
 /* The key an action is pressed with ("W", "L SHIFT"), or "UNBOUND" when the
  * table holds no key for it. */
 const char *bg_help_key_label(const BgBindings *bindings, int action, char *out, size_t size);
+
+/* The gamepad button for an action ("A", "L STICK"), or "" for an unknown one.
+ * Pad buttons are fixed, so rebinding a key never changes this. */
+const char *bg_help_pad_label(int action, char *out, size_t size);
 
 /* Rows one column holds in a panel `panel_height` pixels tall. Never fewer than
  * one, so a tiny window pages rather than dividing by zero. */

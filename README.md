@@ -46,6 +46,8 @@ game while it is open. A window too short for every row pages the panel with
 left and right. `H` or `Esc` closes it, and `H` again from the pause menu opens
 it; on a gamepad, **Guide** or a **stick click** does the same thing from play or
 any menu, since Steam and some overlays swallow Guide before the game sees it.
+Each row shows the pad button beside the key -- A for jump, B for sprint, LT to
+mine, the left stick to walk -- so a pad-only player can read the panel alone.
 `src/helppanel.c` builds the rows and the page arithmetic, and the headless
 `helppanel` check covers both.
 
@@ -351,6 +353,10 @@ Worlds live in `worlds/` next to the executable:
   not load, and `B` on the world list restores a backup on demand.
   `src/backup.c` holds the naming and the rotation plan, and the headless
   `backup` check covers it.
+- Every save layout the game has shipped is pinned by the headless `saveformat`
+  check: it writes one file per version by hand (v1 block ids through v5 hunger)
+  and loads each with the real loader, so a change to the format cannot leave an
+  old world unopenable without failing the build.
 -   The hunger bar is saved with the player, so a reloaded world keeps it.
   `worlds/settings.cfg` holds sensitivity, FOV, render distance, the chosen
   texture pack, window size, interface scale, invert-look, fullscreen, VSync,

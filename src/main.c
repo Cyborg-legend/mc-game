@@ -2943,8 +2943,17 @@ static void render_help_panel(BgUi *ui, App *app, float width, float height) {
         const float row_x = x + 20.0f + (float)column * column_w;
         const float row_y = y + 60.0f + (float)line * (float)BG_HELP_PITCH;
         ui_text(ui, row_x, row_y, scale, rows[index].label, text_color);
-        ui_text(ui, row_x + column_w - 40.0f - ui_text_width(rows[index].key, scale), row_y,
-                scale, rows[index].key, title_color);
+        /* The pad button sits at the far right in the muted colour, with the key
+         * to its left, so a pad player can read both without a third column. */
+        float right = row_x + column_w - 40.0f;
+        const float pad_scale = 1.3f;
+        if (rows[index].pad[0] != '\0') {
+            const float pad_w = ui_text_width(rows[index].pad, pad_scale);
+            ui_text(ui, right - pad_w, row_y + 2.0f, pad_scale, rows[index].pad, muted);
+            right -= pad_w + 10.0f;
+        }
+        ui_text(ui, right - ui_text_width(rows[index].key, scale), row_y, scale,
+                rows[index].key, title_color);
     }
 
     ui_text_centered(ui, width * 0.5f, y + h - 26.0f, 1.4f,
