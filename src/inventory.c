@@ -357,13 +357,18 @@ void container_sort(BgContainer *container) {
 }
 
 int inventory_add_stack(BgStack *slots, BgStack *source) {
-    if (!slots || !source || source->item == BG_AIR || source->count == 0) {
+    return inventory_give_stack(slots, INVENTORY_SLOTS, source);
+}
+
+int inventory_give_stack(BgStack *slots, int slot_count, BgStack *source) {
+    if (!slots || slot_count <= 0 || !source || source->item == BG_AIR ||
+        source->count == 0) {
         return 0;
     }
     const int maximum = item_max_stack(source->item);
     int moved_total = 0;
 
-    for (int i = 0; i < INVENTORY_SLOTS && source->count > 0; ++i) {
+    for (int i = 0; i < slot_count && source->count > 0; ++i) {
         if (slots[i].item != source->item || slots[i].damage != source->damage ||
             slots[i].count >= maximum) {
             continue;
@@ -374,7 +379,7 @@ int inventory_add_stack(BgStack *slots, BgStack *source) {
         source->count = (uint8_t)(source->count - moved);
         moved_total += moved;
     }
-    for (int i = 0; i < INVENTORY_SLOTS && source->count > 0; ++i) {
+    for (int i = 0; i < slot_count && source->count > 0; ++i) {
         if (slots[i].count != 0) {
             continue;
         }
@@ -391,6 +396,26 @@ int inventory_add_stack(BgStack *slots, BgStack *source) {
         source->damage = 0;
     }
     return moved_total;
+}
+
+BgTransferReport inventory_transfer_all(BgStack *from, int from_count, BgStack *to,
+                                        int to_count) {
+    BgTransferReport report = { 0, 0, 0 };
+    if (!from || !to || from_count <= 0 || to_count <= 0) {
+        return report;
+    }
+    for (int i = 0; i < from_count; ++i) {
+        if (from[i].item == BG_AIR || from[i].count == 0) {
+            continue;
+        }
+        report.items_moved += inventory_give_stack(to, to_count, &from[i]);
+        if (from[i].count == 0) {
+            ++report.stacks_moved;
+        } else {
+            ++report.stacks_left;
+        }
+    }
+    return report;
 }
 
 bool inventory_remove(BgStack *slots, uint16_t item, int count) {

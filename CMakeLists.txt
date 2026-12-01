@@ -331,6 +331,15 @@ if(BUILD_TESTING)
     bfc_check(check_brightness)
     add_test(NAME brightness COMMAND check_brightness)
 
+    add_executable(check_transfer
+        ${BFC_ROOT}/tests/check_transfer.c
+        ${BFC_ROOT}/src/inventory.c
+        ${BFC_ROOT}/src/hunger.c
+        ${BFC_ROOT}/src/world.c
+    )
+    bfc_check(check_transfer)
+    add_test(NAME transfer COMMAND check_transfer)
+
     add_executable(check_worldgen
         ${BFC_ROOT}/tests/check_worldgen.c
         ${BFC_ROOT}/src/world.c

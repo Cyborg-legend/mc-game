@@ -3976,8 +3976,9 @@ static void render_chest(App *app) {
     ui_text_centered(&ui, width * 0.5f, panel.y + panel.h - 76.0f, 1.5f,
                      "CLICK TAKES OR STORES   SHIFT CLICK MOVES THE WHOLE STACK",
                      text_color);
-    ui_text_centered(&ui, width * 0.5f, panel.y + panel.h - 52.0f, 1.5f,
-                     "T SORTS THE CHEST   INVENTORY KEY OR ESC CLOSES IT", muted);
+    ui_text_centered(&ui, width * 0.5f, panel.y + panel.h - 52.0f, 1.3f,
+                     "T SORTS   R TAKES ALL   SHIFT+R STORES ALL   INVENTORY KEY OR ESC CLOSES",
+                     muted);
     if (app->toast_timer > 0.0f) {
         ui_text_centered(&ui, width * 0.5f, panel.y + panel.h - 100.0f, 1.6f, app->toast,
                          title);
@@ -4050,6 +4051,45 @@ static void chest_store(App *app, BgContainer *container, BgStack *slot) {
     set_toast(app, "That chest is full.");
 }
 
+/* R pulls the whole chest into the pack and Shift+R pushes the whole pack into
+ * the chest. Both stop as soon as the other side fills up and say what was left
+ * behind, so a full chest never needs a click per stack. */
+static void chest_take_all(App *app, BgContainer *container) {
+    const BgTransferReport report = inventory_transfer_all(
+        container->slots, CHEST_SLOTS, app->player.inventory, INVENTORY_SLOTS);
+    if (report.items_moved > 0) {
+        audio_play(BG_SOUND_PICKUP);
+    }
+    if (report.stacks_left > 0) {
+        char message[80];
+        snprintf(message, sizeof(message), "Pack full: %d stack%s left in the chest.",
+                 report.stacks_left, report.stacks_left == 1 ? "" : "s");
+        set_toast(app, message);
+    } else if (report.items_moved > 0) {
+        set_toast(app, "Took everything from the chest.");
+    } else {
+        set_toast(app, "The chest is empty.");
+    }
+}
+
+static void chest_store_all(App *app, BgContainer *container) {
+    const BgTransferReport report = inventory_transfer_all(
+        app->player.inventory, INVENTORY_SLOTS, container->slots, CHEST_SLOTS);
+    if (report.items_moved > 0) {
+        audio_play(BG_SOUND_CLICK);
+    }
+    if (report.stacks_left > 0) {
+        char message[80];
+        snprintf(message, sizeof(message), "Chest full: %d stack%s left in your pack.",
+                 report.stacks_left, report.stacks_left == 1 ? "" : "s");
+        set_toast(app, message);
+    } else if (report.items_moved > 0) {
+        set_toast(app, "Stored everything in the chest.");
+    } else {
+        set_toast(app, "Your pack is empty.");
+    }
+}
+
 static void handle_chest_input(App *app, GLFWwindow *window) {
     if (action_pressed(app, BG_ACTION_INVENTORY) || key_pressed(app, GLFW_KEY_ESCAPE)) {
         stash_cursor(app);
@@ -4074,6 +4114,16 @@ static void handle_chest_input(App *app, GLFWwindow *window) {
 
     const bool shift = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
                        glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+
+    /* One key each way, so a full chest is not thirty clicks. */
+    if (key_pressed(app, GLFW_KEY_R)) {
+        if (shift) {
+            chest_store_all(app, container);
+        } else {
+            chest_take_all(app, container);
+        }
+        return;
+    }
 
     if (app->input.mouse[0]) {
         for (int i = 0; i < CHEST_SLOTS; ++i) {

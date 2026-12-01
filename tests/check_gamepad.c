@@ -110,7 +110,8 @@ int main(void) {
     } buttons[] = {
         { BG_PAD_A, "jump" },   { BG_PAD_B, "sprint" },   { BG_PAD_X, "eat" },
         { BG_PAD_Y, "inventory" }, { BG_PAD_LB, "drop" }, { BG_PAD_START, "pause" },
-        { BG_PAD_BACK, "debug" }, { BG_PAD_GUIDE, "help" },
+        { BG_PAD_BACK, "debug" }, { BG_PAD_GUIDE, "help" }, { BG_PAD_LSTICK, "help" },
+        { BG_PAD_RSTICK, "help" },
     };
     for (size_t i = 0; i < sizeof(buttons) / sizeof(buttons[0]); ++i) {
         memset(&raw, 0, sizeof(raw));

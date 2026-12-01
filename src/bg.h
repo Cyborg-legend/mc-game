@@ -288,6 +288,22 @@ bool inventory_add(BgStack *slots, uint16_t item, int count);
 /* Moves as much of a stack as fits, wear included, and returns how many items
  * moved; the source keeps whatever did not fit. */
 int inventory_add_stack(BgStack *slots, BgStack *source);
+
+/* The same move into any table of `slot_count` slots, so one set of rules
+ * serves the pack and the chest. */
+int inventory_give_stack(BgStack *slots, int slot_count, BgStack *source);
+
+/* What one whole-container transfer managed. A stack the destination could not
+ * take at all is counted in stacks_left, not stacks_moved. */
+typedef struct BgTransferReport {
+    int items_moved;
+    int stacks_moved;
+    int stacks_left;
+} BgTransferReport;
+
+/* Pours every stack of `from` into `to` until one side runs out of room, using
+ * the same stacking and wear rules as a single move. */
+BgTransferReport inventory_transfer_all(BgStack *from, int from_count, BgStack *to, int to_count);
 bool inventory_remove(BgStack *slots, uint16_t item, int count);
 void inventory_clear(BgStack *slots);
 

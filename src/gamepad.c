@@ -47,7 +47,10 @@ bool bg_pad_decode(const BgPadRaw *raw, BgPadFrame *out) {
     out->drop = raw->buttons[BG_PAD_LB];
     out->pause = raw->buttons[BG_PAD_START];
     out->debug = raw->buttons[BG_PAD_BACK];
-    out->help = raw->buttons[BG_PAD_GUIDE];
+    /* Guide is swallowed by Steam and some system overlays before the game sees
+     * it, so either stick click opens the controls panel as well. */
+    out->help = raw->buttons[BG_PAD_GUIDE] || raw->buttons[BG_PAD_LSTICK] ||
+                raw->buttons[BG_PAD_RSTICK];
 
     if (raw->buttons[BG_PAD_LEFT]) {
         out->hotbar_step = -1;

@@ -32,6 +32,8 @@ finally pays out something to play with.
 | `F` | Eat the best food in the pack (cooked before raw) to refill the hunger bar (rebindable) |
 | `T` | Sort the open chest, or your pack |
 | Shift + click | Move a whole stack between the chest and your pack |
+| `R` | Take everything the pack can hold out of an open chest |
+| Shift + `R` | Store everything in your pack into an open chest |
 | `F2` | Save a screenshot to `screenshots/` |
 | `F3` | Debug overlay |
 | `H` | Controls panel (pauses the game) |
@@ -42,9 +44,18 @@ is actually bound to, plus the fixed mouse and keyboard controls. It reads the
 live bindings, so a key changed in Settings shows the new name, and it pauses the
 game while it is open. A window too short for every row pages the panel with
 left and right. `H` or `Esc` closes it, and `H` again from the pause menu opens
-it; on a gamepad, **Guide** does the same thing from play or any menu.
+it; on a gamepad, **Guide** or a **stick click** does the same thing from play or
+any menu, since Steam and some overlays swallow Guide before the game sees it.
 `src/helppanel.c` builds the rows and the page arithmetic, and the headless
 `helppanel` check covers both.
+
+A chest holds thirty slots, so moving a full load one shift-click at a time is
+slow. With a chest open, `R` takes everything the pack can hold and Shift+`R`
+stores everything in the pack; both use the same stacking rules as a shift-click
+(items only merge when they match, tools stay one per slot, a worn tool never
+merges with a fresh one), stop when the other side fills up, and say how many
+stacks were left behind. `inventory_transfer_all` in `src/inventory.c` holds the
+rule and the headless `transfer` check covers it.
 
 **Brightness** is the last of the picture settings: eleven stops from 50% to
 150%, neutral at 100%. It scales the sky, fog and ambient light the renderer
