@@ -266,6 +266,21 @@ are editing always updates in the same frame, and a queue that ever fills up
 meshes at once instead of leaving stale geometry. The bookkeeping lives in
 `src/remesh.c` and is covered by the headless `remesh` check.
 
+### Streaming new terrain
+
+Walking across a chunk border makes a ring of new columns visible at once. At
+the default view distance that is over a hundred columns, each several chunks
+of meshing, so doing it inside the step's frame was the biggest hitch the game
+could produce. The columns now go into a queue (`src/streamqueue.c`), and a pump
+meshes at most a couple of them per frame inside the same slice of the budget
+the other chunk work uses, nearest the player first -- the terrain being walked
+into arrives before the terrain left behind. A column already waiting is not
+queued twice, and columns left out of view by a sprint are dropped instead of
+meshed. A ring that was just cleared has nothing rendered to protect, so a
+load, a realm crossing or a view-distance change still meshes it in one go.
+The headless `streamqueue` check covers the ordering, the deduplication, the
+pruning and the per-frame allowance.
+
 On Windows, GLFW and GLEW are linked statically, so `blockforge.exe` runs on
 its own with no DLLs beside it. Every push to `main` builds the exe and a
 `blockforge-windows.zip` in the GitHub Actions workflow.

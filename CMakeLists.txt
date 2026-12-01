@@ -218,6 +218,13 @@ if(BUILD_TESTING)
     bfc_check(check_framegovernor)
     add_test(NAME framegovernor COMMAND check_framegovernor)
 
+    add_executable(check_streamqueue
+        ${BFC_ROOT}/tests/check_streamqueue.c
+        ${BFC_ROOT}/src/streamqueue.c
+    )
+    bfc_check(check_streamqueue)
+    add_test(NAME streamqueue COMMAND check_streamqueue)
+
     add_executable(check_worldmeta
         ${BFC_ROOT}/tests/check_worldmeta.c
         ${BFC_ROOT}/src/worldmeta.c

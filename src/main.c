@@ -9,6 +9,7 @@
 #include "framestats.h"
 #include "chunkbudget.h"
 #include "framegovernor.h"
+#include "streamqueue.h"
 #include "remesh.h"
 #include "grave.h"
 #include "recipebook.h"
@@ -117,6 +118,9 @@ typedef struct App {
     /* Chunks whose geometry went stale with the last edits; the pump below
      * meshes a few of them per frame instead of all in the edit's frame. */
     BgRemeshQueue remesh;
+    /* Columns a border step made visible; the pump below meshes a few of them
+     * per frame, nearest the player first. */
+    BgStreamQueue stream_queue;
     bool travel_armed;
     BgMobWorld mobs;
     bool show_inventory;
@@ -229,6 +233,7 @@ typedef struct App {
 static App g_app;
 
 static void stream_around_player(App *app);
+static void stream_drain(App *app);
 static void quest_objective(const App *app, char *out, size_t size);
 static void save_active_world(App *app);
 static void set_cursor_captured(GLFWwindow *window, bool captured);
@@ -621,6 +626,7 @@ static void settings_defaults(App *app) {
     app->frame_cap = 3; /* 144 FPS when VSync is off */
     framestats_init(&app->frame_stats, 0);
     bg_governor_reset(&app->governor);
+    bg_streamq_clear(&app->stream_queue);
     app->window_slot = bg_windowsize_find(1280, 720);
     if (app->window_slot < 0) {
         app->window_slot = 0;
@@ -1781,6 +1787,7 @@ static void reset_streaming(App *app) {
     renderer_clear_chunks(&app->renderer);
     /* The queued chunks belong to the world that just left the screen. */
     bg_remesh_clear(&app->remesh);
+    bg_streamq_clear(&app->stream_queue);
     /* The slice was learned on a different scene, so it starts full again. */
     bg_governor_reset(&app->governor);
     app->last_cx = 0x7FFFFFF;
@@ -2050,6 +2057,9 @@ static void stream_around_player(App *app) {
         app->last_cx = cx;
         app->last_cz = cz;
     }
+    /* Nothing is rendered around a ring that was just cleared, so there is no
+     * picture to protect and no reason to spread its meshing over frames. */
+    const bool fresh_ring = app->tracked_count == 0;
 
     for (int dz = -radius - 1; dz <= radius + 1; ++dz) {
         for (int dx = -radius - 1; dx <= radius + 1; ++dx) {
@@ -2072,9 +2082,57 @@ static void stream_around_player(App *app) {
                 continue;
             }
 #endif
-            track_column(app, key);
-            mesh_column(app, cx + dx, cz + dz);
+            /* The meshing is the expensive part, so it goes in the queue and
+             * the pump below spends only a slice of a frame on it. */
+            if (!bg_streamq_add(&app->stream_queue, cx + dx, cz + dz)) {
+                /* Nowhere to wait: mesh it now rather than leave a hole. */
+                track_column(app, key);
+                mesh_column(app, cx + dx, cz + dz);
+            }
         }
+    }
+
+    if (fresh_ring) {
+        stream_drain(app);
+    }
+}
+
+/* Meshes every queued column at once, for the moments where there is no next
+ * frame to spread the work over: a load, a teleport or a new view distance. */
+static void stream_drain(App *app) {
+    const int pcx = (int)floorf(app->player.x) >> 4;
+    const int pcz = (int)floorf(app->player.z) >> 4;
+    BgStreamColumn column;
+    while (bg_streamq_take_nearest(&app->stream_queue, pcx, pcz, &column)) {
+        track_column(app, column_key(column.cx, column.cz));
+        mesh_column(app, column.cx, column.cz);
+    }
+}
+
+/* Meshes the queued columns nearest the player first, inside the same slice of
+ * the frame the chunk pumps use. A step across a border therefore costs a few
+ * columns rather than the whole ring, and the terrain the player is walking
+ * into arrives before the terrain behind them. */
+static void pump_stream(App *app) {
+    if (bg_streamq_count(&app->stream_queue) <= 0) {
+        return;
+    }
+    const int pcx = (int)floorf(app->player.x) >> 4;
+    const int pcz = (int)floorf(app->player.z) >> 4;
+    /* What a sprint left behind is no longer on screen. */
+    bg_streamq_prune(&app->stream_queue, pcx, pcz, app->render_dist + 1);
+
+    const int hz = app->vsync ? 0 : bg_framecap_hz(app->frame_cap);
+    const double target = hz > 0 ? 1.0 / (double)hz : 1.0 / 60.0;
+    const double limit = bg_governor_limit(&app->governor, target);
+    const double start = glfwGetTime();
+    BgStreamColumn column;
+    int meshed = 0;
+    while (bg_streamq_allow(glfwGetTime() - start, limit, meshed) &&
+           bg_streamq_take_nearest(&app->stream_queue, pcx, pcz, &column)) {
+        track_column(app, column_key(column.cx, column.cz));
+        mesh_column(app, column.cx, column.cz);
+        ++meshed;
     }
 }
 
@@ -5240,6 +5298,7 @@ static void update_playing(App *app, float dt, GLFWwindow *window) {
 
     pump_remesh(app);
     stream_around_player(app);
+    pump_stream(app);
 
     const BlockId at_feet = world_get_block(&app->world, (int)floorf(app->player.x),
                                             (int)floorf(app->player.y + 0.5f),
