@@ -75,6 +75,7 @@ typedef struct BgPadFrame {
     bool drop;
     bool pause;
     bool debug;
+    bool help; /* the Guide button opens the controls panel */
     bool nav_up;
     bool nav_down;
     bool nav_left;

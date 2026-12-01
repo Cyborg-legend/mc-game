@@ -32,6 +32,7 @@ typedef struct BgRenderer {
     float fog_start, fog_density;
     float sun_phase;       /* 0 dawn, 0.25 noon, 0.5 dusk, 0.75 midnight */
     float sun_strength;    /* 1 in daylight, 0 at night */
+    float brightness;      /* the settings multiplier on sky, fog and ambient */
     Dimension dimension;
     int draw_calls;
     int width, height;
@@ -54,6 +55,10 @@ void renderer_shutdown(BgRenderer *renderer);
  * picked in the settings screen shows up without a restart. */
 void renderer_reload_atlas(BgRenderer *renderer);
 void renderer_set_environment(BgRenderer *renderer, Dimension dimension);
+
+/* Scales the sky, fog and ambient light the renderer feeds the block shader.
+ * 1.0 is neutral; the next environment or time update applies the new value. */
+void renderer_set_brightness(BgRenderer *renderer, float scale);
 
 /* Time of day, 0..1; tints sky, fog and ambient and moves the sun. */
 void renderer_set_time(BgRenderer *renderer, float phase);

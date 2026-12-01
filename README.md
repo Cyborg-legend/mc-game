@@ -42,8 +42,15 @@ is actually bound to, plus the fixed mouse and keyboard controls. It reads the
 live bindings, so a key changed in Settings shows the new name, and it pauses the
 game while it is open. A window too short for every row pages the panel with
 left and right. `H` or `Esc` closes it, and `H` again from the pause menu opens
-it. `src/helppanel.c` builds the rows and the page arithmetic, and the headless
+it; on a gamepad, **Guide** does the same thing from play or any menu.
+`src/helppanel.c` builds the rows and the page arithmetic, and the headless
 `helppanel` check covers both.
+
+**Brightness** is the last of the picture settings: eleven stops from 50% to
+150%, neutral at 100%. It scales the sky, fog and ambient light the renderer
+hands the block shader, so it lifts a night or a deep realm without touching the
+block textures. `src/brightness.c` holds the scale and the headless `brightness`
+check covers it.
 
 Walk, sprint, jump, inventory, drop and eat can be rebound in **Settings →
 Controls**: pick the row, press Enter, then press the new key. Backspace resets
@@ -52,8 +59,9 @@ one row to its default. The table lives in `worlds/settings.cfg`.
 A gamepad works beside the keyboard and mouse: the left stick walks, the right
 stick looks, the left trigger mines and the right one builds. A jumps, B sprints,
 X eats, Y opens the inventory, the left bumper drops, Start pauses and Back
-shows the debug overlay; the d-pad steps through the hotbar and, in menus, moves
-the selection, with A accepting and B going back. The pad feeds the same actions
+shows the debug overlay, and Guide opens the controls panel; the d-pad steps
+through the hotbar and, in menus, moves the selection, with A accepting and B
+going back. The pad feeds the same actions
 as the keys, so a rebound control applies to both, and a resting stick does not
 drift thanks to a deadzone. `src/gamepad.c` decodes the pad without GLFW or GL,
 and the headless `gamepad` check covers the mapping.
@@ -335,7 +343,7 @@ Worlds live in `worlds/` next to the executable:
 -   The hunger bar is saved with the player, so a reloaded world keeps it.
   `worlds/settings.cfg` holds sensitivity, FOV, render distance, the chosen
   texture pack, window size, interface scale, invert-look, fullscreen, VSync,
-  the frame cap and the key bindings.
+  the frame cap, brightness, volume, mute and the key bindings.
 - `worlds/last_crash.log` is written on a fatal signal. It names the build,
   realm, position, health, quest stage and world, and includes the OpenGL
   driver string plus the last few messages the driver sent.

@@ -1,4 +1,6 @@
 #include "render.h"
+
+#include "brightness.h"
 #include "texture.h"
 #include "shaders.h"
 #include "interp.h"
@@ -676,6 +678,7 @@ static void GLAPIENTRY on_gl_message(GLenum source, GLenum type, GLuint id, GLen
 
 bool renderer_init(BgRenderer *renderer) {
     memset(renderer, 0, sizeof(*renderer));
+    renderer->brightness = 1.0f;
     gltrace_clear();
 
     glewExperimental = GL_TRUE;
@@ -810,6 +813,16 @@ void renderer_shutdown(BgRenderer *renderer) {
     memset(renderer, 0, sizeof(*renderer));
 }
 
+/* Scales the three colours the shader uses for unlit space. Declared here so
+ * the environment and time functions below can both call it. */
+static void apply_brightness(BgRenderer *renderer);
+
+static void apply_brightness(BgRenderer *renderer) {
+    bg_brightness_apply(renderer->sky, renderer->brightness);
+    bg_brightness_apply(renderer->fog_color, renderer->brightness);
+    bg_brightness_apply(renderer->ambient, renderer->brightness);
+}
+
 void renderer_set_environment(BgRenderer *renderer, Dimension dimension) {
     renderer->dimension = dimension;
     if (dimension == BG_UNDERWORLD) {
@@ -847,6 +860,22 @@ void renderer_set_environment(BgRenderer *renderer, Dimension dimension) {
         renderer->fog_start = 80.0f;
         renderer->fog_density = 0.0018f;
     }
+    apply_brightness(renderer);
+}
+
+/* The palettes above are written unscaled every time, so applying the setting
+ * here can never compound: this is the one place the multiplier lands. */
+void renderer_set_brightness(BgRenderer *renderer, float scale) {
+    if (!renderer) {
+        return;
+    }
+    if (!(scale > 0.0f)) {
+        scale = 1.0f;
+    }
+    if (scale > 4.0f) {
+        scale = 4.0f;
+    }
+    renderer->brightness = scale;
 }
 
 static float lerp_f(float a, float b, float t) {
@@ -889,6 +918,7 @@ void renderer_set_time(BgRenderer *renderer, float phase) {
     }
     renderer->fog_start = lerp_f(46.0f, 80.0f, day);
     renderer->fog_density = lerp_f(0.0036f, 0.0018f, day);
+    apply_brightness(renderer);
 }
 
 static BgChunkDraw *find_chunk_draw(BgRenderer *renderer, uint64_t key) {

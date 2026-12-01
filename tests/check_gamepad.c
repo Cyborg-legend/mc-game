@@ -110,7 +110,7 @@ int main(void) {
     } buttons[] = {
         { BG_PAD_A, "jump" },   { BG_PAD_B, "sprint" },   { BG_PAD_X, "eat" },
         { BG_PAD_Y, "inventory" }, { BG_PAD_LB, "drop" }, { BG_PAD_START, "pause" },
-        { BG_PAD_BACK, "debug" },
+        { BG_PAD_BACK, "debug" }, { BG_PAD_GUIDE, "help" },
     };
     for (size_t i = 0; i < sizeof(buttons) / sizeof(buttons[0]); ++i) {
         memset(&raw, 0, sizeof(raw));
@@ -118,7 +118,7 @@ int main(void) {
         raw.buttons[buttons[i].button] = true;
         BgPadFrame one = decode(&raw);
         const bool *flags[] = { &one.jump, &one.sprint, &one.eat, &one.inventory,
-                                &one.drop, &one.pause, &one.debug };
+                                &one.drop, &one.pause, &one.debug, &one.help };
         int raised = 0;
         for (size_t f = 0; f < sizeof(flags) / sizeof(flags[0]); ++f) {
             if (*flags[f]) {

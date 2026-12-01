@@ -324,6 +324,13 @@ if(BUILD_TESTING)
     bfc_check(check_helppanel)
     add_test(NAME helppanel COMMAND check_helppanel)
 
+    add_executable(check_brightness
+        ${BFC_ROOT}/tests/check_brightness.c
+        ${BFC_ROOT}/src/brightness.c
+    )
+    bfc_check(check_brightness)
+    add_test(NAME brightness COMMAND check_brightness)
+
     add_executable(check_worldgen
         ${BFC_ROOT}/tests/check_worldgen.c
         ${BFC_ROOT}/src/world.c

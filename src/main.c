@@ -16,6 +16,7 @@
 #include "volume.h"
 #include "backup.h"
 #include "helppanel.h"
+#include "brightness.h"
 #include "uiscale.h"
 #include "windowsize.h"
 #include "worldmeta.h"
@@ -130,6 +131,7 @@ typedef struct App {
     int world_sort;          /* order the world list is shown in */
     int volume_step;         /* 0..10, the sound level */
     bool muted;              /* sound off, level kept for later */
+    int brightness_step;     /* 0..10, the light multiplier */
     /* Gamepad: the decoded look, the held buttons, and the keys this frame's
      * pad presses were injected as (so they can be let go again). */
     float pad_look_x, pad_look_y;
@@ -510,6 +512,9 @@ static void update_gamepad(App *app) {
         pad_key(app, GLFW_KEY_RIGHT, pad.nav_right);
         pad_key(app, GLFW_KEY_ENTER, pad.jump);
         pad_key(app, GLFW_KEY_ESCAPE, pad.sprint);
+        /* Guide opens and closes the controls panel from any menu, so a pad
+         * player can read the keys they are looking at. */
+        pad_key(app, GLFW_KEY_H, pad.help);
         return;
     }
 
@@ -524,6 +529,7 @@ static void update_gamepad(App *app) {
     pad_key(app, bindings_key(&app->bindings, BG_ACTION_EAT), pad.eat);
     pad_key(app, GLFW_KEY_ESCAPE, pad.pause);
     pad_key(app, GLFW_KEY_F3, pad.debug);
+    pad_key(app, GLFW_KEY_H, pad.help);
 
     /* A trigger that has just gone down is a mouse press; one still down keeps
      * mining or building, exactly like the buttons. */
@@ -619,6 +625,7 @@ static void settings_defaults(App *app) {
     app->world_sort = BG_WORLD_SORT_RECENT;
     app->volume_step = 7; /* 70%, loud enough to hear and quiet enough to keep */
     app->muted = false;
+    app->brightness_step = BG_BRIGHTNESS_DEFAULT;
     bg_comfort_defaults(&app->comfort);
     app->bob_phase = 0.0f;
     app->shake_timer = 0.0f;
@@ -682,6 +689,8 @@ static void settings_load(App *app) {
             app->volume_step = bg_volume_clamp((int)(value + 0.5f));
         } else if (strcmp(key, "muted") == 0) {
             app->muted = value != 0.0f;
+        } else if (strcmp(key, "brightness") == 0) {
+            app->brightness_step = bg_brightness_clamp((int)(value + 0.5f));
         }
     }
     fclose(file);
@@ -695,14 +704,16 @@ static void settings_save(const App *app) {
     fprintf(file,
             "sensitivity %.6f\nfov %.5f\nrender_dist %d\ninvert_y %d\nfullscreen %d\n"
             "vsync %d\nframe_cap %d\nwindow_slot %d\nui_scale %d\ntexture_pack %s\n"
-            "bob %d\nshake %d\nflash %d\nworld_sort %d\nvolume %d\nmuted %d\n",
+            "bob %d\nshake %d\nflash %d\nworld_sort %d\nvolume %d\nmuted %d\n"
+            "brightness %d\n",
             (double)app->sensitivity, (double)app->fov, app->render_dist,
             app->invert_y ? 1 : 0, app->fullscreen ? 1 : 0, app->vsync ? 1 : 0,
             app->frame_cap, app->window_slot, app->ui_scale_slot,
             app->texture_pack[0] ? app->texture_pack : "-",
             app->comfort.bob ? 1 : 0, app->comfort.shake ? 1 : 0,
             app->comfort.flash ? 1 : 0, bg_world_sort_clamp(app->world_sort),
-            bg_volume_clamp(app->volume_step), app->muted ? 1 : 0);
+            bg_volume_clamp(app->volume_step), app->muted ? 1 : 0,
+            bg_brightness_clamp(app->brightness_step));
     bindings_write(&app->bindings, file);
     fclose(file);
 }
@@ -988,7 +999,7 @@ static UiRect chest_player_slot_rect(const App *app, int index) {
     return r;
 }
 
-#define SETTINGS_VALUE_ROWS 15
+#define SETTINGS_VALUE_ROWS 16
 
 static int settings_row_count(void) {
     return SETTINGS_VALUE_ROWS + BG_ACTION_COUNT;
@@ -3009,13 +3020,14 @@ static void render_settings(App *app) {
         snprintf(values[10 + i], sizeof(values[10 + i]), "%s",
                  bg_comfort_get(&app->comfort, i) ? "ON" : "OFF");
     }
-    bg_volume_label(app->volume_step, values[13], sizeof(values[13]));
-    snprintf(values[14], sizeof(values[14]), "%s", app->muted ? "ON" : "OFF");
+    bg_brightness_label(app->brightness_step, values[13], sizeof(values[13]));
+    bg_volume_label(app->volume_step, values[14], sizeof(values[14]));
+    snprintf(values[15], sizeof(values[15]), "%s", app->muted ? "ON" : "OFF");
     const char *labels[SETTINGS_VALUE_ROWS] = {
         "MOUSE SENSITIVITY", "FIELD OF VIEW", "RENDER DISTANCE", "TEXTURE PACK",
         "WINDOW SIZE", "INTERFACE SCALE", "INVERT LOOK", "FULLSCREEN", "VSYNC",
         "FRAME CAP (WITHOUT VSYNC)", "VIEW BOB", "SCREEN SHAKE", "HURT FLASH",
-        "VOLUME", "MUTE SOUND"
+        "BRIGHTNESS", "VOLUME", "MUTE SOUND"
     };
 
     const int rows = settings_row_count();
@@ -4393,6 +4405,17 @@ static void handle_settings_input(App *app, GLFWwindow *window) {
                  bg_comfort_get(&app->comfort, which) ? "ON" : "OFF");
         set_toast(app, message);
     } else if (choice == 13 && change != 0) {
+        /* The renderer re-tints from the unscaled palette, so the change shows
+         * at once even in a realm whose sky never follows the sun. */
+        app->brightness_step = bg_brightness_step(app->brightness_step, change);
+        renderer_set_brightness(&app->renderer, bg_brightness_scale(app->brightness_step));
+        renderer_set_environment(&app->renderer, app->world.dimension);
+        char level[8];
+        char message[32];
+        bg_brightness_label(app->brightness_step, level, sizeof(level));
+        snprintf(message, sizeof(message), "Brightness %s", level);
+        set_toast(app, message);
+    } else if (choice == 14 && change != 0) {
         app->volume_step = bg_volume_step(app->volume_step, change);
         audio_set_gain(bg_volume_effective_gain(app->volume_step, app->muted));
         char level[8];
@@ -4400,7 +4423,7 @@ static void handle_settings_input(App *app, GLFWwindow *window) {
         bg_volume_label(app->volume_step, level, sizeof(level));
         snprintf(message, sizeof(message), "Volume %s", level);
         set_toast(app, message);
-    } else if (choice == 14 && (change != 0 || toggle)) {
+    } else if (choice == 15 && (change != 0 || toggle)) {
         app->muted = !app->muted;
         audio_set_gain(bg_volume_effective_gain(app->volume_step, app->muted));
         set_toast(app, app->muted ? "Sound muted." : "Sound on.");
@@ -5366,6 +5389,10 @@ int main(void) {
         return 1;
     }
 
+    /* renderer_init painted the atlas and set a neutral environment; the saved
+     * brightness is applied over it before the first frame. */
+    renderer_set_brightness(&g_app.renderer, bg_brightness_scale(g_app.brightness_step));
+    renderer_set_environment(&g_app.renderer, BG_UPPERWORLD);
     app_refresh_layout(&g_app, window);
 #ifdef BG_ASYNC_CHUNKS
     g_app.chunk_worker = chunkworker_create(generate_chunk_offthread, &g_app);
