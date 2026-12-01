@@ -3,6 +3,7 @@
 #endif
 
 #include "audio.h"
+#include "audioqueue.h"
 #include "audiosynth.h"
 
 #include <stdlib.h>
@@ -148,15 +149,14 @@ static snd_pcm_t *g_pcm;
 
 /* One mixer thread drains this queue, so a blocking device write never stalls
  * the frame that made the sound. Each entry keeps the gain it was played at,
- * so a volume change applies from the next sound onward. */
-typedef struct {
-    int sound;
-    float gain;
-} AudioJob;
+ * so a volume change applies from the next sound onward.
+ *
+ * The queue is capped by how much audio is already waiting, not just by its
+ * slots: sixteen entries would be five seconds of blips after a burst of
+ * mining, and a sound that late is worse than one that never played. */
+#define AUDIO_MAX_LATENCY_MS 400
 
-static AudioJob g_jobs[AUDIO_VOICES];
-static int g_job_head;
-static int g_job_count;
+static BgAudioQueue g_queue;
 
 static pthread_t g_thread;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -233,17 +233,17 @@ static int alsa_write_all(const short *samples, int count) {
 static void *audio_thread(void *unused) {
     (void)unused;
     for (;;) {
+        BgAudioJob job;
         pthread_mutex_lock(&g_lock);
-        while (!g_stopping && g_job_count == 0) {
+        while (!g_stopping && bg_audio_queue_count(&g_queue) == 0) {
             pthread_cond_wait(&g_wake, &g_lock);
         }
-        if (g_stopping && g_job_count == 0) {
+        if (bg_audio_queue_count(&g_queue) == 0) {
+            /* Only a shutdown can empty the queue while this holds the lock. */
             pthread_mutex_unlock(&g_lock);
             break;
         }
-        const AudioJob job = g_jobs[g_job_head];
-        g_job_head = (g_job_head + 1) % AUDIO_VOICES;
-        --g_job_count;
+        bg_audio_queue_pop(&g_queue, &job);
         pthread_mutex_unlock(&g_lock);
 
         bg_audio_synthesise((BgSound)job.sound, job.gain, g_samples, AUDIO_SAMPLES);
@@ -269,8 +269,7 @@ void audio_init(void) {
         return;
     }
 
-    g_job_head = 0;
-    g_job_count = 0;
+    bg_audio_queue_init(&g_queue, bg_audio_queue_cap_frames(BG_AUDIO_RATE, AUDIO_MAX_LATENCY_MS));
     g_stopping = 0;
     if (pthread_create(&g_thread, NULL, audio_thread, NULL) != 0) {
         g_alsa.pcm_close(g_pcm);
@@ -300,8 +299,7 @@ void audio_shutdown(void) {
     }
     alsa_unload();
     g_ready = 0;
-    g_job_head = 0;
-    g_job_count = 0;
+    bg_audio_queue_clear(&g_queue);
 }
 
 void audio_play(BgSound sound) {
@@ -309,15 +307,12 @@ void audio_play(BgSound sound) {
         return;
     }
     pthread_mutex_lock(&g_lock);
-    if (!g_stopping && g_job_count < AUDIO_VOICES) {
-        const int tail = (g_job_head + g_job_count) % AUDIO_VOICES;
-        g_jobs[tail].sound = (int)sound;
-        g_jobs[tail].gain = g_gain;
-        ++g_job_count;
+    if (!g_stopping && bg_audio_queue_push(&g_queue, (int)sound, g_gain, AUDIO_SAMPLES)) {
         pthread_cond_signal(&g_wake);
     }
-    /* When the queue is full the blip is dropped: a late sound is worse than
-     * a missing one, and the frame must never wait on the device. */
+    /* When the queue is full or too far behind the blip is dropped: a late
+     * sound is worse than a missing one, and the frame never waits on the
+     * device. */
     pthread_mutex_unlock(&g_lock);
 }
 

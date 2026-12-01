@@ -51,7 +51,9 @@ and the headless `gamepad` check covers the mapping.
 
 Each row of the world list shows a small seed-derived preview of the world, the
 realm it was last saved in and how long ago it was last played (`PLAYED 3 H
-AGO`, `NEVER PLAYED`). The stamp is written when a world is opened.
+AGO`, `NEVER PLAYED`). The stamp is written when a world is opened. Pressing
+`B` on the selected world puts its newest readable backup back in place, so a
+save that will not open does not cost the world.
 
 The list can be ordered by **recent** (the last world played first, never-played
 ones last), by **name** (A to Z, ignoring case) or by **created** (oldest slot
@@ -78,9 +80,13 @@ The mixer has two backends behind the same `audio_init`, `audio_play` and
 `audio_set_gain` calls: waveOut on Windows, and ALSA on Linux. Linux loads
 `libasound.so.2` with `dlopen` at startup, so the build needs no development
 package and no link flag, and a machine without ALSA simply stays silent rather
-than refusing to start. A mixer thread drains a sixteen-sound queue, so a
-blocking device write never stalls the frame that made the noise, and a full
-queue drops the blip instead of making it late. Both backends synthesise
+than refusing to start. A mixer thread drains the pending blips, so a blocking
+device write never stalls the frame that made the noise. The queue is capped by
+how much audio is already waiting rather than by a slot count: a loud burst of
+mining noises cannot queue up more than about 400 ms, and once that much is
+waiting the newest blip is dropped instead of arriving seconds late.
+`src/audioqueue.c` holds that policy and the headless `audioqueue` check covers
+it. Both backends synthesise
 through the same `src/audiosynth.c`, gain included, and the headless
 `audiosynth` check covers that path: zero gain writes byte-for-byte silence,
 every step up is louder without clipping past full scale, and the same sound at
@@ -310,8 +316,13 @@ Worlds live in `worlds/` next to the executable:
   written by older builds (without the stamp) still load.
 - `worlds/slot_<id>.sav`, `slot_<id>_under.sav`, `slot_<id>_cinder.sav` are the
   Upperworld, Underworld and Cinderhold saves for one world.
-- Each save keeps its previous generation as `<name>.sav.bak`. If the main file
-  is ever damaged, the game loads the backup instead of refusing the world.
+- Each save keeps its previous generations as `<name>.sav.bak`,
+  `<name>.sav.bak.1` and `<name>.sav.bak.2`. Every save rotates the chain one
+  step deeper and drops the oldest, so a damaged save can fall back a few saves
+  rather than exactly one; the game does that by itself when the main file will
+  not load, and `B` on the world list restores a backup on demand.
+  `src/backup.c` holds the naming and the rotation plan, and the headless
+  `backup` check covers it.
 -   The hunger bar is saved with the player, so a reloaded world keeps it.
   `worlds/settings.cfg` holds sensitivity, FOV, render distance, the chosen
   texture pack, window size, interface scale, invert-look, fullscreen, VSync,

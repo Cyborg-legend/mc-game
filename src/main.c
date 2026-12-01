@@ -14,6 +14,7 @@
 #include "worldlist.h"
 #include "gamepad.h"
 #include "volume.h"
+#include "backup.h"
 #include "uiscale.h"
 #include "windowsize.h"
 #include "worldmeta.h"
@@ -1339,9 +1340,13 @@ static void delete_world(App *app, int index) {
     for (int realm = 0; realm < REALM_COUNT; ++realm) {
         world_realm_path(app->worlds[index].id, kRealms[realm], path, sizeof(path));
         remove(path);
-        char backup[100];
-        snprintf(backup, sizeof(backup), "%s.bak", path);
-        remove(backup);
+        /* Erasing a world erases its whole backup chain, not just one file. */
+        for (int slot = 0; slot < BG_BACKUP_SLOTS; ++slot) {
+            char backup[144];
+            if (bg_backup_path(path, slot, backup, sizeof(backup)) == 0) {
+                remove(backup);
+            }
+        }
     }
 
     for (int i = index; i + 1 < app->world_count; ++i) {
@@ -1391,6 +1396,51 @@ static bool copy_file_bytes(const char *source, const char *target) {
         ok = false;
     }
     return ok;
+}
+
+/* Puts the newest readable backup of the selected world back in place. The
+ * realm the world was last played in is tried first, then the others, so a
+ * restore still works when it was that realm's save that broke. */
+static void restore_world_backup(App *app, int index) {
+    if (index < 0 || index >= app->world_count) {
+        return;
+    }
+    const int id = app->worlds[index].id;
+    const Dimension listed = app->worlds[index].dimension;
+    char name[WORLD_NAME_MAX];
+    snprintf(name, sizeof(name), "%s", app->worlds[index].name);
+
+    Dimension order[REALM_COUNT];
+    int realms = 0;
+    order[realms++] = listed;
+    for (int i = 0; i < REALM_COUNT; ++i) {
+        if (kRealms[i] != listed) {
+            order[realms++] = kRealms[i];
+        }
+    }
+
+    for (int realm = 0; realm < realms; ++realm) {
+        char save[96];
+        world_realm_path(id, order[realm], save, sizeof(save));
+        for (int slot = 0; slot < BG_BACKUP_SLOTS; ++slot) {
+            char backup[144];
+            if (bg_backup_path(save, slot, backup, sizeof(backup)) != 0) {
+                continue;
+            }
+            if (!save_probe(backup)) {
+                continue;
+            }
+            if (!copy_file_bytes(backup, save)) {
+                set_toast(app, "The backup could not be restored.");
+                return;
+            }
+            char message[80];
+            snprintf(message, sizeof(message), "Restored %s from a backup.", name);
+            set_toast(app, message);
+            return;
+        }
+    }
+    set_toast(app, "That world has no usable backup.");
 }
 
 static void finish_rename(App *app) {
@@ -2734,14 +2784,17 @@ static void render_worlds(App *app) {
     }
 
     ui_text_centered(&ui, width * 0.5f, height - 52.0f, 1.5f,
-                     "CLICK A WORLD TO PLAY IT   DELETE ERASES IT (TWO CLICKS)", muted);
+                     "CLICK A WORLD TO PLAY IT   DELETE ERASES IT (TWO CLICKS)   "
+                     "B RESTORES ITS LATEST BACKUP",
+                     muted);
     char sort_line[48];
     snprintf(sort_line, sizeof(sort_line), "ORDER: %s", bg_world_sort_name(app->world_sort));
     const float sort_x = width - ui_text_width(sort_line, 1.5f) - 24.0f;
     ui_text(&ui, sort_x, height * 0.16f, 1.5f, sort_line, muted);
 
     ui_text_centered(&ui, width * 0.5f, height - 30.0f, 1.5f,
-                     "N RENAME   C COPY   X EXPORT .BFW   I IMPORT   O ORDER   ESC BACK",
+                     "N RENAME   C COPY   X EXPORT .BFW   B RESTORE   I IMPORT   "
+                     "O ORDER   ESC BACK",
                      muted);
 
     if (app->toast_timer > 0.0f) {
@@ -4324,6 +4377,10 @@ static void handle_worlds_input(App *app, GLFWwindow *window) {
         }
         if (key_pressed(app, GLFW_KEY_X)) {
             world_export(app, app->world_choice);
+            return;
+        }
+        if (key_pressed(app, GLFW_KEY_B)) {
+            restore_world_backup(app, app->world_choice);
             return;
         }
     }

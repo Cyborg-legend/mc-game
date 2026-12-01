@@ -1,5 +1,6 @@
 #include "bg.h"
 
+#include "backup.h"
 #include "chunkcodec.h"
 
 #include <stdio.h>
@@ -118,6 +119,15 @@ static bool read_chunk(FILE *file, uint32_t version, Chunk *chunk) {
 
 /* -------------------------------------------------------------- writing */
 
+/* Where a rotation step reads or writes: a backup slot, or the save itself. */
+static bool backup_slot_path(const char *save_path, int slot, char *out, size_t size) {
+    if (slot == BG_BACKUP_LIVE) {
+        snprintf(out, size, "%s", save_path);
+        return true;
+    }
+    return bg_backup_path(save_path, slot, out, size) == 0;
+}
+
 bool save_world(const char *path, const World *world, const BgPlayer *player) {
     /* Write beside the target first, then swap it in: a crash halfway through
      * leaves the previous save intact instead of a truncated file. */
@@ -200,27 +210,75 @@ bool save_world(const char *path, const World *world, const BgPlayer *player) {
         return false;
     }
 
-    /* The save being replaced is kept as <path>.bak for one more generation.
-     * Moving it aside rather than deleting it means load_world still has a
-     * complete world to fall back on if the new file is ever damaged. */
-    char backup[160];
-    snprintf(backup, sizeof(backup), "%s.bak", path);
+    /* The save being replaced joins a short chain of earlier generations, so a
+     * world can fall back a few saves rather than exactly one. Slot 0 keeps the
+     * ".bak" name older builds wrote, and each save moves the chain one step
+     * deeper with the oldest file dropped off the end. */
+    int present = 0;
+    for (int slot = 0; slot < BG_BACKUP_SLOTS; ++slot) {
+        char probe[192];
+        if (bg_backup_path(path, slot, probe, sizeof(probe)) == 0 && file_exists(probe)) {
+            present |= 1 << slot;
+        }
+    }
+    BgBackupStep steps[BG_BACKUP_SLOTS * 2];
+    const int step_count = bg_backup_plan(present, file_exists(path) ? 1 : 0, steps,
+                                          (int)(sizeof(steps) / sizeof(steps[0])));
     bool preserved = false;
-    if (file_exists(path)) {
-        remove(backup);
-        preserved = rename(path, backup) == 0;
-        if (!preserved) {
-            remove(path); /* Last resort: the old swap behaviour. */
+    for (int i = 0; i < step_count; ++i) {
+        const BgBackupStep *step = &steps[i];
+        if (step->kind == BG_BACKUP_REMOVE) {
+            char doomed[192];
+            if (bg_backup_path(path, step->from_slot, doomed, sizeof(doomed)) == 0) {
+                remove(doomed);
+            }
+            continue;
+        }
+        char from[192];
+        char to[192];
+        if (!backup_slot_path(path, step->from_slot, from, sizeof(from)) ||
+            !backup_slot_path(path, step->to_slot, to, sizeof(to))) {
+            continue; /* No name for one end of the move: keep the rest going. */
+        }
+        if (rename(from, to) == 0 && step->from_slot == BG_BACKUP_LIVE) {
+            preserved = true;
         }
     }
     if (rename(temporary, path) != 0) {
         if (preserved) {
-            rename(backup, path);
+            char newest[192];
+            if (bg_backup_path(path, 0, newest, sizeof(newest)) == 0) {
+                rename(newest, path);
+            }
         }
         remove(temporary);
         return false;
     }
     return true;
+}
+
+/* Whether a file starts like a save this build can read. Restoring a backup
+ * uses this before overwriting the live save, so a truncated copy cannot be
+ * promoted by accident; the full parse still happens when the world loads. */
+bool save_probe(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (!file) {
+        return false;
+    }
+    uint32_t magic = 0;
+    uint32_t version = 0;
+    uint64_t seed = 0;
+    uint8_t dimension = 0;
+    uint32_t chunk_count = 0;
+    const bool read_ok = fread(&magic, sizeof(magic), 1, file) == 1 &&
+                         fread(&version, sizeof(version), 1, file) == 1 &&
+                         fread(&seed, sizeof(seed), 1, file) == 1 &&
+                         fread(&dimension, sizeof(dimension), 1, file) == 1 &&
+                         fread(&chunk_count, sizeof(chunk_count), 1, file) == 1;
+    fclose(file);
+    return read_ok && magic == SAVE_MAGIC && version >= OLDEST_VERSION &&
+           version <= SAVE_VERSION && dimension <= (uint8_t)BG_CINDERHOLD &&
+           chunk_count <= 200000u;
 }
 
 /* -------------------------------------------------------------- loading */
@@ -417,11 +475,19 @@ bool load_world(const char *path, World *world, BgPlayer *player) {
     if (load_world_file(path, world, player)) {
         return true;
     }
-    char backup[160];
-    snprintf(backup, sizeof(backup), "%s.bak", path);
-    if (!file_exists(backup)) {
-        return false;
+    /* Try the chain newest first, so the smallest step back wins. */
+    for (int slot = 0; slot < BG_BACKUP_SLOTS; ++slot) {
+        char backup[192];
+        if (bg_backup_path(path, slot, backup, sizeof(backup)) != 0) {
+            continue;
+        }
+        if (!file_exists(backup)) {
+            continue;
+        }
+        *player = snapshot;
+        if (load_world_file(backup, world, player)) {
+            return true;
+        }
     }
-    *player = snapshot;
-    return load_world_file(backup, world, player);
+    return false;
 }

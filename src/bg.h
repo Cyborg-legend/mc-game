@@ -519,6 +519,10 @@ void landmark_bearing_text(float relative, char *out, size_t size);
 bool save_world(const char *path, const World *world, const BgPlayer *player);
 bool load_world(const char *path, World *world, BgPlayer *player);
 
+/* Whether a file starts like a save this build can read. Cheap enough to probe
+ * every backup before overwriting a live save with one. */
+bool save_probe(const char *path);
+
 /* ---- Dropped items --------------------------------------------------- */
 
 #define MAX_DROPS 64

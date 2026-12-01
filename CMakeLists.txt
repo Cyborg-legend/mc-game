@@ -302,6 +302,20 @@ if(BUILD_TESTING)
     bfc_check(check_audiosynth)
     add_test(NAME audiosynth COMMAND check_audiosynth)
 
+    add_executable(check_audioqueue
+        ${BFC_ROOT}/tests/check_audioqueue.c
+        ${BFC_ROOT}/src/audioqueue.c
+    )
+    bfc_check(check_audioqueue)
+    add_test(NAME audioqueue COMMAND check_audioqueue)
+
+    add_executable(check_backup
+        ${BFC_ROOT}/tests/check_backup.c
+        ${BFC_ROOT}/src/backup.c
+    )
+    bfc_check(check_backup)
+    add_test(NAME backup COMMAND check_backup)
+
     add_executable(check_worldgen
         ${BFC_ROOT}/tests/check_worldgen.c
         ${BFC_ROOT}/src/world.c
