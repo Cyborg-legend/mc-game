@@ -10,6 +10,7 @@
 #include "chunkbudget.h"
 #include "framegovernor.h"
 #include "streamqueue.h"
+#include "scrollwindow.h"
 #include "remesh.h"
 #include "grave.h"
 #include "recipebook.h"
@@ -132,6 +133,9 @@ typedef struct App {
     WorldEntry worlds[MAX_WORLDS];
     int world_count;
     int world_choice;
+    /* First world row on screen, so a long list keeps its selection in view
+     * instead of running off the bottom of the window. */
+    int world_scroll;
     int active_world;
     int world_delete_confirm; /* row whose DELETE was clicked once */
     int world_sort;          /* order the world list is shown in */
@@ -638,6 +642,7 @@ static void settings_defaults(App *app) {
     app->show_debug = false;
     app->settings_choice = 0;
     app->world_sort = BG_WORLD_SORT_RECENT;
+    app->world_scroll = 0;
     app->volume_step = 7; /* 70%, loud enough to hear and quiet enough to keep */
     app->muted = false;
     app->brightness_step = BG_BRIGHTNESS_DEFAULT;
@@ -872,10 +877,32 @@ static UiRect create_button_rect(const App *app) {
 static UiRect worlds_row_rect(const App *app, int index) {
     UiRect r;
     r.x = (float)app->width * 0.5f - 330.0f;
-    r.y = (float)app->height * 0.235f + (float)index * 50.0f;
+    r.y = (float)app->height * 0.235f + (float)(index - app->world_scroll) * 50.0f;
     r.w = 660.0f;
     r.h = 42.0f;
     return r;
+}
+
+/* Rows the list has room for above the buttons at this window height. */
+static int worlds_visible_rows(const App *app) {
+    const float top = (float)app->height * 0.235f;
+    const float bottom = (float)app->height * 0.865f - 56.0f;
+    const int fits = bg_scrollwindow_fit(top, bottom, 50.0f);
+    return fits > 0 ? fits : 1;
+}
+
+/* One selection, one window: stepping down past the last visible row scrolls
+ * it, and so does stepping back up past the first. */
+static void worlds_keep_choice_visible(App *app) {
+    app->world_scroll = bg_scrollwindow_first(app->world_scroll, app->world_choice,
+                                              app->world_count, worlds_visible_rows(app));
+}
+
+/* Whether row `index` is one of the rows this frame draws, and so one the mouse
+ * can reach. */
+static bool worlds_row_shown(const App *app, int index) {
+    return bg_scrollwindow_visible(app->world_scroll, index, app->world_count,
+                                  worlds_visible_rows(app));
 }
 
 static UiRect worlds_delete_rect(const App *app, int index) {
@@ -2796,7 +2823,11 @@ static void render_worlds(App *app) {
                          "MAKE ONE AND START BUILDING.", muted);
     }
 
-    for (int i = 0; i < app->world_count; ++i) {
+    worlds_keep_choice_visible(app);
+    for (int i = app->world_scroll; i < app->world_count; ++i) {
+        if (!worlds_row_shown(app, i)) {
+            break;
+        }
         const UiRect r = worlds_row_rect(app, i);
         const bool selected = (i == app->world_choice);
 
@@ -2877,6 +2908,15 @@ static void render_worlds(App *app) {
     snprintf(sort_line, sizeof(sort_line), "ORDER: %s", bg_world_sort_name(app->world_sort));
     const float sort_x = width - ui_text_width(sort_line, 1.5f) - 24.0f;
     ui_text(&ui, sort_x, height * 0.16f, 1.5f, sort_line, muted);
+
+    /* Which rows the window shows, so a list longer than the screen says so. */
+    char range_line[32];
+    if (bg_scrollwindow_label(app->world_scroll, app->world_count,
+                              worlds_visible_rows(app), range_line,
+                              sizeof(range_line))[0] != '\0') {
+        const float range_x = width - ui_text_width(range_line, 1.4f) - 24.0f;
+        ui_text(&ui, range_x, height * 0.16f + 22.0f, 1.4f, range_line, muted);
+    }
 
     ui_text_centered(&ui, width * 0.5f, height - 30.0f, 1.5f,
                      "N RENAME   C COPY   X EXPORT .BFW   B RESTORE   I IMPORT   "
@@ -4594,6 +4634,10 @@ static void handle_worlds_input(App *app, GLFWwindow *window) {
         return;
     }
 
+    /* The window follows the selection, so the rows below are the ones on
+     * screen and a click lands on the row under the pointer. */
+    worlds_keep_choice_visible(app);
+
     /* The list order is a setting of its own, so it outlives the screen. */
     if (key_pressed(app, GLFW_KEY_O)) {
         app->world_sort = bg_world_sort_next(app->world_sort);
@@ -4649,7 +4693,10 @@ static void handle_worlds_input(App *app, GLFWwindow *window) {
         if (app->world_choice < 0 || app->world_choice >= app->world_count) {
             app->world_choice = 0;
         }
-        for (int i = 0; i < app->world_count; ++i) {
+        for (int i = app->world_scroll; i < app->world_count; ++i) {
+            if (!worlds_row_shown(app, i)) {
+                break;
+            }
             if (ui_hit(worlds_row_rect(app, i), app->mouse_x, app->mouse_y)) {
                 app->world_choice = i;
             }
@@ -4663,7 +4710,10 @@ static void handle_worlds_input(App *app, GLFWwindow *window) {
     }
 
     if (app->input.mouse[0]) {
-        for (int i = 0; i < app->world_count; ++i) {
+        for (int i = app->world_scroll; i < app->world_count; ++i) {
+            if (!worlds_row_shown(app, i)) {
+                break;
+            }
             if (!ui_hit(worlds_delete_rect(app, i), app->mouse_x, app->mouse_y)) {
                 continue;
             }

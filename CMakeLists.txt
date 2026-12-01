@@ -225,6 +225,13 @@ if(BUILD_TESTING)
     bfc_check(check_streamqueue)
     add_test(NAME streamqueue COMMAND check_streamqueue)
 
+    add_executable(check_scrollwindow
+        ${BFC_ROOT}/tests/check_scrollwindow.c
+        ${BFC_ROOT}/src/scrollwindow.c
+    )
+    bfc_check(check_scrollwindow)
+    add_test(NAME scrollwindow COMMAND check_scrollwindow)
+
     add_executable(check_worldmeta
         ${BFC_ROOT}/tests/check_worldmeta.c
         ${BFC_ROOT}/src/worldmeta.c

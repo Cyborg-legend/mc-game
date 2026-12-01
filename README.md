@@ -95,6 +95,13 @@ the choice is saved with the settings. Naming keeps rows apart: a copy becomes
 name another world already uses is refused. `src/worldlist.c` holds the orders
 and the naming rules, and the headless `worldlist` check covers them.
 
+A list longer than the screen scrolls instead of running under the buttons: the
+window follows the selection, so stepping past the last visible row moves it by
+one and wrapping to the end shows the end, and only rows actually on screen can
+be clicked. A list with more worlds than fit says which rows are showing
+(`11-19 OF 24`) under the order line. `src/scrollwindow.c` holds that
+arithmetic and the headless `scrollwindow` check covers it.
+
 Terrain is a pure function of the seed: `world_generate_chunk_blocks` reads
 nothing but the seed, the realm and the chunk's coordinates, so the same seed
 always rebuilds the same land, no chunk depends on what was generated before it,
