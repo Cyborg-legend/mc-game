@@ -203,6 +203,13 @@ if(BUILD_TESTING)
     bfc_check(check_framecap)
     add_test(NAME framecap COMMAND check_framecap)
 
+    add_executable(check_framestats
+        ${BFC_ROOT}/tests/check_framestats.c
+        ${BFC_ROOT}/src/framestats.c
+    )
+    bfc_check(check_framestats)
+    add_test(NAME framestats COMMAND check_framestats)
+
     add_executable(check_worldmeta
         ${BFC_ROOT}/tests/check_worldmeta.c
         ${BFC_ROOT}/src/worldmeta.c
@@ -320,6 +327,7 @@ if(BUILD_TESTING)
         ${BFC_ROOT}/tests/check_helppanel.c
         ${BFC_ROOT}/src/helppanel.c
         ${BFC_ROOT}/src/bindings.c
+        ${BFC_ROOT}/src/gamepad.c
     )
     bfc_check(check_helppanel)
     add_test(NAME helppanel COMMAND check_helppanel)

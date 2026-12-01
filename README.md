@@ -49,7 +49,9 @@ any menu, since Steam and some overlays swallow Guide before the game sees it.
 Each row shows the pad button beside the key -- A for jump, B for sprint, LT to
 mine, the left stick to walk -- so a pad-only player can read the panel alone.
 `src/helppanel.c` builds the rows and the page arithmetic, and the headless
-`helppanel` check covers both.
+`helppanel` check covers both. The pad column is not a second table: it names
+the buttons from the same table in `src/gamepad.c` that the decoder reads, so a
+listed button always works.
 
 A chest holds thirty slots, so moving a full load one shift-click at a time is
 slow. With a chest open, `R` takes everything the pack can hold and Shift+`R`
@@ -127,6 +129,13 @@ inverted look, fullscreen, a VSync toggle and a frame cap; all of them are
 saved with the bindings. The frame cap (60, 120, 144 or 240 FPS, or off) only
 applies while VSync is off, where it stops the game rendering as fast as the
 graphics card allows.
+
+The debug overlay (`F3`) also measures **frame time against the budget**: the
+mean and the peak of the last two seconds and how many of those frames ran over
+the budget (the frame cap, or 60 Hz when VSync is on). A mean alone hides a
+hitch, so the peak and the over count are what make a stutter visible while
+building. `src/framestats.c` keeps the window and `framestats_label` writes the
+row, and the headless `framestats` check covers it.
 
 A tool's remaining life shows in its slot's wear bar, in a hover tooltip in the
 inventory and chest, and as a warning above the hotbar once it is down to its

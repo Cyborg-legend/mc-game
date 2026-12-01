@@ -129,6 +129,85 @@ int main(void) {
         expect(raised == 1, buttons[i].name);
     }
 
+    /* --- one shared table feeds the decoder and the controls panel --- */
+    expect(bg_pad_action_input(BG_ACTION_FORWARD) == BG_PAD_IN_LSTICK,
+           "forward is the left stick in the shared table");
+    expect(bg_pad_action_input(BG_ACTION_BACK) == BG_PAD_IN_LSTICK, "back is the left stick");
+    expect(bg_pad_action_input(BG_ACTION_LEFT) == BG_PAD_IN_LSTICK, "left is the left stick");
+    expect(bg_pad_action_input(BG_ACTION_RIGHT) == BG_PAD_IN_LSTICK, "right is the left stick");
+    expect(bg_pad_action_input(BG_ACTION_JUMP) == BG_PAD_IN_A, "jump is A");
+    expect(bg_pad_action_input(BG_ACTION_SPRINT) == BG_PAD_IN_B, "sprint is B");
+    expect(bg_pad_action_input(BG_ACTION_INVENTORY) == BG_PAD_IN_Y, "inventory is Y");
+    expect(bg_pad_action_input(BG_ACTION_DROP) == BG_PAD_IN_LB, "drop is the left bumper");
+    expect(bg_pad_action_input(BG_ACTION_EAT) == BG_PAD_IN_X, "eat is X");
+    expect(bg_pad_action_input(-1) == BG_PAD_IN_NONE, "no action, no pad input");
+    expect(bg_pad_action_input(BG_ACTION_COUNT) == BG_PAD_IN_NONE,
+           "one past the last action has no pad input");
+
+    expect(bg_pad_control_input(BG_PAD_CTRL_MINE) == BG_PAD_IN_LT, "mining is the left trigger");
+    expect(bg_pad_control_input(BG_PAD_CTRL_PLACE) == BG_PAD_IN_RT, "placing is the right trigger");
+    expect(bg_pad_control_input(BG_PAD_CTRL_HOTBAR) == BG_PAD_IN_DPAD, "the hotbar is the d-pad");
+    expect(bg_pad_control_input(BG_PAD_CTRL_SORT) == BG_PAD_IN_NONE, "sort has no pad input");
+    expect(bg_pad_control_input(BG_PAD_CTRL_SCREENSHOT) == BG_PAD_IN_NONE,
+           "screenshots have no pad input");
+    expect(bg_pad_control_input(BG_PAD_CTRL_DEBUG) == BG_PAD_IN_BACK, "debug is Back");
+    expect(bg_pad_control_input(BG_PAD_CTRL_CONTROLS) == BG_PAD_IN_GUIDE_OR_STICK,
+           "the panel is Guide or a stick click");
+    expect(bg_pad_control_input(BG_PAD_CTRL_PAUSE) == BG_PAD_IN_START, "pause is Start");
+    expect(bg_pad_control_input(-1) == BG_PAD_IN_NONE, "no control, no pad input");
+    expect(bg_pad_control_input(BG_PAD_CTRL_COUNT) == BG_PAD_IN_NONE,
+           "one past the last control has no pad input");
+
+    /* Every action the panel can list must have a readable pad name. */
+    int named = 1;
+    for (int action = 0; action < BG_ACTION_COUNT; ++action) {
+        if (bg_pad_input_name(bg_pad_action_input(action))[0] == '\0') {
+            named = 0;
+        }
+    }
+    expect(named, "every action has a pad name for the panel");
+    expect(strcmp(bg_pad_input_name(BG_PAD_IN_GUIDE_OR_STICK), "GUIDE/L3") == 0,
+           "the panel spells the panel button");
+    expect(strcmp(bg_pad_input_name(BG_PAD_IN_DPAD), "D-PAD") == 0, "and the d-pad");
+    expect(strcmp(bg_pad_input_name(BG_PAD_IN_NONE), "") == 0, "no input, no name");
+    expect(strcmp(bg_pad_input_name(BG_PAD_IN_COUNT), "") == 0, "out of range, no name");
+
+    /* The decoder really reads those tables: each mapped button raises only
+     * the frame flag the table says it should. */
+    memset(&raw, 0, sizeof(raw));
+    raw.present = true;
+    raw.buttons[BG_PAD_A] = true;
+    expect(decode(&raw).jump, "the decoder jumps on the table's A");
+    raw.buttons[BG_PAD_A] = false;
+    raw.buttons[BG_PAD_LB] = true;
+    expect(decode(&raw).drop, "the decoder drops on the table's LB");
+    raw.buttons[BG_PAD_LB] = false;
+    raw.axes[BG_PAD_LT] = 1.0f;
+    expect(decode(&raw).mine, "the decoder mines on the table's LT");
+    raw.axes[BG_PAD_LT] = 0.0f;
+    raw.axes[BG_PAD_RT] = 1.0f;
+    expect(decode(&raw).place, "the decoder places on the table's RT");
+    raw.axes[BG_PAD_RT] = 0.0f;
+    raw.buttons[BG_PAD_GUIDE] = true;
+    expect(decode(&raw).help, "the decoder opens the panel on the table's Guide");
+    raw.buttons[BG_PAD_GUIDE] = false;
+    raw.buttons[BG_PAD_BACK] = true;
+    expect(decode(&raw).debug, "the decoder shows debug on the table's Back");
+    raw.buttons[BG_PAD_BACK] = false;
+    raw.buttons[BG_PAD_START] = true;
+    expect(decode(&raw).pause, "the decoder pauses on the table's Start");
+    raw.buttons[BG_PAD_START] = false;
+    raw.buttons[BG_PAD_LEFT] = true;
+    expect(decode(&raw).hotbar_step == -1, "the decoder steps the hotbar on the table's d-pad");
+
+    /* A stick's travel is movement, not a press, and an absent pad is silent. */
+    raw.axes[BG_PAD_LX] = 1.0f;
+    expect(!bg_pad_input_down(&raw, BG_PAD_IN_LSTICK), "stick travel is not a stick click");
+    expect(!bg_pad_input_down(NULL, BG_PAD_IN_A), "no state, no input");
+    raw.present = false;
+    expect(!bg_pad_input_down(&raw, BG_PAD_IN_A), "an absent pad holds nothing");
+    expect(!bg_pad_input_down(&raw, BG_PAD_IN_COUNT), "an unknown input is never held");
+
     /* --- d-pad: hotbar step and menu direction --- */
     memset(&raw, 0, sizeof(raw));
     raw.present = true;

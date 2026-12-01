@@ -4,6 +4,8 @@
  * ever dividing by zero on a tiny window. */
 #include "helppanel.h"
 
+#include "gamepad.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -85,6 +87,22 @@ int main(void) {
         }
     }
     expect(pads_fit, "every pad label fits its field");
+
+    /* --- and the pad column is the decoder's own table, not a copy --- */
+    int shares = 1;
+    for (int i = 0; i < count; ++i) {
+        const char *expected =
+            rows[i].action >= 0
+                ? bg_pad_input_name(bg_pad_action_input(rows[i].action))
+                : bg_pad_input_name(bg_pad_control_input(i - BG_ACTION_COUNT));
+        if (strcmp(rows[i].pad, expected) != 0) {
+            shares = 0;
+        }
+    }
+    expect(shares, "every pad label comes from the shared pad table");
+    expect(strcmp(rows[fixed_first + 6].pad,
+                  bg_pad_input_name(bg_pad_control_input(BG_PAD_CTRL_CONTROLS))) == 0,
+           "the panel button it advertises is the one the decoder reads");
 
     /* --- a rebound key is the one shown --- */
     expect(bindings_assign(&bindings, BG_ACTION_FORWARD, 'K'), "forward is rebound to K");

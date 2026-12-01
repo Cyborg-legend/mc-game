@@ -6,6 +6,7 @@
 #include "timestep.h"
 #include "interp.h"
 #include "framecap.h"
+#include "framestats.h"
 #include "chunkbudget.h"
 #include "remesh.h"
 #include "grave.h"
@@ -184,6 +185,8 @@ typedef struct App {
     bool show_help;
     int help_page;
     float fps;
+    /* Frame time against the budget, for the debug overlay. */
+    BgFrameStats frame_stats;
     float autosave_timer;
     /* Counts down while the death card is up; the world is frozen until it
      * reaches zero and the player comes back. */
@@ -612,6 +615,7 @@ static void settings_defaults(App *app) {
     app->fullscreen = false;
     app->vsync = true;
     app->frame_cap = 3; /* 144 FPS when VSync is off */
+    framestats_init(&app->frame_stats, 0);
     app->window_slot = bg_windowsize_find(1280, 720);
     if (app->window_slot < 0) {
         app->window_slot = 0;
@@ -3132,6 +3136,7 @@ static void render_debug(App *app) {
     char lines[5][128];
     snprintf(lines[0], sizeof(lines[0]), "%.0f FPS   %d DRAW CALLS",
              app->fps > 0.0f ? 1.0f / app->fps : 0.0f, app->renderer.draw_calls);
+    framestats_label(&app->frame_stats, lines[4], sizeof(lines[4]));
     char wet[32];
     wet[0] = '\0';
     if (app->player.water_depth > 0) {
@@ -3156,14 +3161,14 @@ static void render_debug(App *app) {
     }
 
     const float back[4] = { 0.02f, 0.02f, 0.03f, 0.62f };
-    ui_rect(&ui, 10.0f, 10.0f, 470.0f, 132.0f, back);
+    ui_rect(&ui, 10.0f, 10.0f, 470.0f, 149.0f, back);
     const float text_color[4] = { 0.86f, 0.94f, 0.86f, 1.0f };
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         ui_text(&ui, 20.0f, 20.0f + (float)i * 17.0f, 1.6f, lines[i], text_color);
     }
     const float quest_color[4] = { 0.96f, 0.82f, 0.42f, 1.0f };
-    ui_text(&ui, 20.0f, 92.0f, 1.5f, objective, quest_color);
-    ui_text(&ui, 20.0f, 112.0f, 1.4f, "F3 HIDES THIS OVERLAY",
+    ui_text(&ui, 20.0f, 109.0f, 1.5f, objective, quest_color);
+    ui_text(&ui, 20.0f, 129.0f, 1.4f, "F3 HIDES THIS OVERLAY",
             (float[4]){ 0.60f, 0.66f, 0.62f, 1.0f });
 
     renderer_draw_ui(&app->renderer, &ui);
@@ -5559,6 +5564,12 @@ int main(void) {
             g_app.screenshot_pending = false;
             take_screenshot(&g_app, window);
         }
+
+        /* Measured before the swap, so a wait for the display is not counted as
+         * work the game did. The budget follows VSync and the frame cap. */
+        framestats_set_budget(&g_app.frame_stats,
+                              g_app.vsync ? 0 : bg_framecap_hz(g_app.frame_cap));
+        framestats_push(&g_app.frame_stats, glfwGetTime() - frame_start);
 
         glfwSwapBuffers(window);
 
