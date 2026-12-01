@@ -172,6 +172,75 @@ int main(void) {
                inventory_count(full, BG_ITEM_EMBER_SHARD) == MAX_STACK,
            "a refused brazier spends no ingredient");
 
+    /* Bulk crafting: one request spends every set of ingredients the pack can
+     * pay for, and stops on the same rules a single craft uses. */
+    const BgRecipe *plank_recipe = recipe_for(BG_PLANKS);
+    expect(plank_recipe != NULL, "planks have a recipe");
+    BgStack bulk[INVENTORY_SLOTS];
+    inventory_clear(bulk);
+    inventory_add(bulk, BG_WOOD, 5);
+    expect(recipe_craft_repeat(bulk, plank_recipe, false, false, BG_CRAFT_MAX_BATCHES) == 5,
+           "bulk crafting spends every set of ingredients");
+    expect(inventory_count(bulk, BG_WOOD) == 0, "the wood is gone");
+    expect(inventory_count(bulk, BG_PLANKS) == 20, "and all four planks a wood arrived");
+
+    inventory_clear(bulk);
+    inventory_add(bulk, BG_WOOD, 5);
+    expect(recipe_craft_repeat(bulk, plank_recipe, false, false, 2) == 2,
+           "the batch count caps the craft");
+    expect(inventory_count(bulk, BG_WOOD) == 3, "only the capped ingredients are spent");
+    expect(inventory_count(bulk, BG_PLANKS) == 8, "and only the capped output arrives");
+
+    inventory_clear(bulk);
+    inventory_add(bulk, BG_WOOD, 5);
+    expect(recipe_craft_repeat(bulk, plank_recipe, false, false, 0) == 0,
+           "a batch count of zero crafts nothing");
+    expect(recipe_craft_repeat(bulk, plank_recipe, false, false, -3) == 0,
+           "a negative batch count crafts nothing");
+    expect(inventory_count(bulk, BG_WOOD) == 5, "and neither spends a thing");
+
+    inventory_clear(bulk);
+    expect(recipe_craft_repeat(bulk, plank_recipe, false, false, BG_CRAFT_MAX_BATCHES) == 0,
+           "an empty pack makes no batch");
+    expect(recipe_craft_repeat(bulk, NULL, false, false, BG_CRAFT_MAX_BATCHES) == 0,
+           "no recipe makes no batch");
+    expect(recipe_craft_repeat(NULL, plank_recipe, false, false, BG_CRAFT_MAX_BATCHES) == 0,
+           "no pack makes no batch");
+
+    /* A recipe that needs a table is refused in bulk away from one, and the
+     * ingredients stay in the pack. */
+    const BgRecipe *pick_recipe = recipe_for(BG_ITEM_WOOD_PICK);
+    expect(pick_recipe != NULL && pick_recipe->needs_table, "the wood pick needs a table");
+    inventory_clear(bulk);
+    inventory_add(bulk, BG_PLANKS, 30);
+    inventory_add(bulk, BG_ITEM_STICK, 20);
+    expect(recipe_craft_repeat(bulk, pick_recipe, false, false, BG_CRAFT_MAX_BATCHES) == 0,
+           "bulk crafting away from a table is refused");
+    expect(inventory_count(bulk, BG_PLANKS) == 30 &&
+               inventory_count(bulk, BG_ITEM_STICK) == 20,
+           "and spends nothing");
+    expect(recipe_craft_repeat(bulk, pick_recipe, true, false, BG_CRAFT_MAX_BATCHES) == 10,
+           "at a table the same pack makes as many as it can");
+    expect(inventory_count(bulk, BG_ITEM_WOOD_PICK) == 10, "ten picks came out");
+    expect(inventory_count(bulk, BG_PLANKS) == 0, "the planks are spent");
+    expect(inventory_count(bulk, BG_ITEM_STICK) == 0, "and so are the sticks");
+
+    /* A full pack stops the bulk craft where a single craft would fail, and
+     * keeps whatever ingredients were left for it. */
+    inventory_clear(bulk);
+    inventory_add(bulk, BG_WOOD, 20);
+    for (int i = 2; i < INVENTORY_SLOTS; ++i) {
+        bulk[i].item = BG_STONE;
+        bulk[i].count = MAX_STACK;
+        bulk[i].damage = 0;
+    }
+    const int filled = recipe_craft_repeat(bulk, plank_recipe, false, false, BG_CRAFT_MAX_BATCHES);
+    expect(filled == MAX_STACK / 4, "a full pack stops once the output stack is full");
+    expect(inventory_count(bulk, BG_PLANKS) == MAX_STACK, "the pack holds one full stack of planks");
+    expect(inventory_count(bulk, BG_WOOD) == 20 - filled, "the wood left over stays in the pack");
+    expect(inventory_count(bulk, BG_STONE) == (INVENTORY_SLOTS - 2) * MAX_STACK,
+           "nothing else in the pack was touched");
+
     if (failures == 0) {
         printf("recipes: all checks passed\n");
         return 0;

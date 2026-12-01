@@ -32,6 +32,7 @@ finally pays out something to play with.
 | `F` | Eat the best food in the pack (cooked before raw) to refill the hunger bar (rebindable) |
 | `T` | Sort the open chest, or your pack |
 | Shift + click | Move a whole stack between the chest and your pack |
+| Shift + `Enter`, shift-click a recipe | Craft as many as the pack allows |
 | `R` | Take everything the pack can hold out of an open chest |
 | Shift + `R` | Store everything in your pack into an open chest |
 | `F2` | Save a screenshot to `screenshots/` |
@@ -98,9 +99,11 @@ and the naming rules, and the headless `worldlist` check covers them.
 A list longer than the screen scrolls instead of running under the buttons: the
 window follows the selection, so stepping past the last visible row moves it by
 one and wrapping to the end shows the end, and only rows actually on screen can
-be clicked. A list with more worlds than fit says which rows are showing
-(`11-19 OF 24`) under the order line. `src/scrollwindow.c` holds that
-arithmetic and the headless `scrollwindow` check covers it.
+be clicked. The bottom of the list is the button row itself, asked for its own
+position and then left a clear gap, so the two cannot drift into each other. A
+list with more worlds than fit says which rows are showing (`5-8 OF 8`) under
+the order line. `src/scrollwindow.c` holds that arithmetic and the headless
+`scrollwindow` check covers it.
 
 Terrain is a pure function of the seed: `world_generate_chunk_blocks` reads
 nothing but the seed, the realm and the chunk's coordinates, so the same seed
@@ -165,6 +168,14 @@ the pack can make right now), `TOOLS`, `BUILD` and `FOOD`. Click a shelf or pres
 arrow keys pick within the shelf instead of the whole list. Every recipe sits on
 exactly one kind shelf, so nothing can be hidden for good. `src/recipebook.c`
 holds the filtering and the headless `recipebook` check covers it.
+
+Crafting a recipe once is one `Enter`, and holding shift makes it craft as many
+times as the pack can pay for: five wood become twenty planks in one press, and
+a stack of planks and sticks becomes as many picks as they allow. It stops on
+the same rules a single craft uses, so a batch that would not fit in the pack
+keeps its ingredients, and the toast says how many batches went. The loop lives
+in `recipe_craft_repeat` in `src/inventory.c`, and the headless `recipes` check
+covers the cap, the missing table, the empty pack and a pack with no room left.
 
 The drumsticks at the right end of the hearts row are the hunger bar. Walking,
 sprinting, swimming, jumping, mining and taking a hit all spend it; sprinting

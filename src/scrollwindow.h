@@ -19,6 +19,12 @@
  * rows that are not there. */
 int bg_scrollwindow_fit(float top, float bottom, float pitch);
 
+/* Rows that fit between a list top and the row of buttons under it, leaving
+ * `gap` pixels of clear space above them. The buttons are asked for their own
+ * position, so the list and the button row cannot drift into each other: move
+ * the buttons and the list follows. */
+int bg_scrollwindow_rows_above(float top, float buttons_y, float gap, float pitch);
+
 /* The first visible row that still shows `selected`. `first` is where the
  * window starts now and comes back clamped to a real window, so a resize, a
  * shorter list or a wrapped selection all end somewhere sane. */

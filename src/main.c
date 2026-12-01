@@ -874,35 +874,23 @@ static UiRect create_button_rect(const App *app) {
     return r;
 }
 
+/* The list's rows are this tall and spaced this far apart. */
+#define WORLDS_ROW_PITCH 50.0f
+/* Clear space kept between the last row and the button row under the list. */
+#define WORLDS_LIST_GAP 16.0f
+
+/* Where the first row of the list starts. */
+static float worlds_list_top(const App *app) {
+    return (float)app->height * 0.235f;
+}
+
 static UiRect worlds_row_rect(const App *app, int index) {
     UiRect r;
     r.x = (float)app->width * 0.5f - 330.0f;
-    r.y = (float)app->height * 0.235f + (float)(index - app->world_scroll) * 50.0f;
+    r.y = worlds_list_top(app) + (float)(index - app->world_scroll) * WORLDS_ROW_PITCH;
     r.w = 660.0f;
     r.h = 42.0f;
     return r;
-}
-
-/* Rows the list has room for above the buttons at this window height. */
-static int worlds_visible_rows(const App *app) {
-    const float top = (float)app->height * 0.235f;
-    const float bottom = (float)app->height * 0.865f - 56.0f;
-    const int fits = bg_scrollwindow_fit(top, bottom, 50.0f);
-    return fits > 0 ? fits : 1;
-}
-
-/* One selection, one window: stepping down past the last visible row scrolls
- * it, and so does stepping back up past the first. */
-static void worlds_keep_choice_visible(App *app) {
-    app->world_scroll = bg_scrollwindow_first(app->world_scroll, app->world_choice,
-                                              app->world_count, worlds_visible_rows(app));
-}
-
-/* Whether row `index` is one of the rows this frame draws, and so one the mouse
- * can reach. */
-static bool worlds_row_shown(const App *app, int index) {
-    return bg_scrollwindow_visible(app->world_scroll, index, app->world_count,
-                                  worlds_visible_rows(app));
 }
 
 static UiRect worlds_delete_rect(const App *app, int index) {
@@ -925,6 +913,31 @@ static UiRect worlds_button_rect(const App *app, int index) {
     r.w = w;
     r.h = 44.0f;
     return r;
+}
+
+/* Rows the list has room for above the buttons at this window height. The
+ * bottom of the list is the button row itself, not a height of its own, so the
+ * two cannot drift apart and overlap. */
+static int worlds_visible_rows(const App *app) {
+    const int fits = bg_scrollwindow_rows_above(worlds_list_top(app),
+                                                worlds_button_rect(app, 0).y,
+                                                WORLDS_LIST_GAP, WORLDS_ROW_PITCH);
+    return fits > 0 ? fits : 1;
+}
+
+/* One selection, one window: stepping down past the last visible row scrolls
+ * it, and so does stepping back up past the first. */
+static void worlds_keep_choice_visible(App *app) {
+    app->world_scroll = bg_scrollwindow_first(app->world_scroll, app->world_choice,
+                                              app->world_count, worlds_visible_rows(app));
+}
+
+/* Whether row `index` is one of the rows this frame draws, and so one the mouse
+ * can reach. */
+static bool worlds_row_shown(const App *app, int index) {
+    return bg_scrollwindow_visible(app->world_scroll, index, app->world_count,
+                                  worlds_visible_rows(app));
+}
 }
 
 static UiRect inventory_panel_rect(const App *app) {
@@ -3769,7 +3782,9 @@ static void render_inventory(App *app) {
     ui_free(&ui);
 }
 
-static void craft_selected(App *app) {
+/* One press crafts one batch; with shift held it keeps crafting while the pack
+ * can still pay, so a stack of wood becomes planks without a click per batch. */
+static void craft_selected(App *app, int batches) {
     const bool near_table = player_near_table(&app->world, &app->player);
     const bool near_heat = player_near_heat(&app->world, &app->player);
     const BgRecipe *recipe = recipe_at(app->craft_choice);
@@ -3784,15 +3799,23 @@ static void craft_selected(App *app) {
         set_toast(app, "You need a fire nearby: place a brazier.");
         return;
     }
-    if (!recipe_can_craft(app->player.inventory, recipe, near_table, near_heat)) {
+    const int made = recipe_craft_repeat(app->player.inventory, recipe, near_table, near_heat,
+                                         batches);
+    if (made <= 0) {
         set_toast(app, "Not enough materials.");
         return;
     }
-    recipe_craft(app->player.inventory, recipe, near_table, near_heat);
+    const int total = made * (int)recipe->output.count;
     char message[96];
-    snprintf(message, sizeof(message), "%s %s X%d",
-             recipe->needs_heat ? "Cooked" : "Crafted", item_name(recipe->output.item),
-             (int)recipe->output.count);
+    if (made > 1) {
+        snprintf(message, sizeof(message), "%s %s X%d (%d CRAFTS)",
+                 recipe->needs_heat ? "Cooked" : "Crafted", item_name(recipe->output.item),
+                 total, made);
+    } else {
+        snprintf(message, sizeof(message), "%s %s X%d",
+                 recipe->needs_heat ? "Cooked" : "Crafted", item_name(recipe->output.item),
+                 total);
+    }
     set_toast(app, message);
 }
 
@@ -3931,6 +3954,12 @@ static void handle_inventory_input(App *app, GLFWwindow *window) {
         return;
     }
 
+    /* Shift turns a craft into craft-all, the same way it turns a click into a
+     * whole stack. */
+    const bool shift = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+                       glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+    const int batches = shift ? BG_CRAFT_MAX_BATCHES : 1;
+
     if (key_pressed(app, GLFW_KEY_T) ||
         (app->input.mouse[0] && ui_hit(inventory_sort_rect(app), app->mouse_x, app->mouse_y))) {
         inventory_sort(app->player.inventory, INVENTORY_SLOTS);
@@ -3978,7 +4007,7 @@ static void handle_inventory_input(App *app, GLFWwindow *window) {
                 bg_book_step(app->book_rows, app->book_count, app->craft_choice, 1);
         }
         if (key_pressed(app, GLFW_KEY_ENTER) || key_pressed(app, GLFW_KEY_KP_ENTER)) {
-            craft_selected(app);
+            craft_selected(app, batches);
             quest_check(app);
         }
     }
@@ -4006,7 +4035,7 @@ static void handle_inventory_input(App *app, GLFWwindow *window) {
         for (int row = 0; row < app->book_count; ++row) {
             if (ui_hit(inventory_row_rect(app, row), app->mouse_x, app->mouse_y)) {
                 app->craft_choice = app->book_rows[row];
-                craft_selected(app);
+                craft_selected(app, batches);
                 quest_check(app);
                 return;
             }

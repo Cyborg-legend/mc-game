@@ -564,6 +564,20 @@ bool recipe_craft(BgStack *slots, const BgRecipe *recipe, bool near_table, bool 
     return true;
 }
 
+int recipe_craft_repeat(BgStack *slots, const BgRecipe *recipe, bool near_table, bool near_heat,
+                        int max_batches) {
+    if (!slots || !recipe || max_batches <= 0) {
+        return 0;
+    }
+    int made = 0;
+    /* Each pass re-checks both the ingredients and the room for the output, so
+     * the loop ends for the same reasons a single craft refuses. */
+    while (made < max_batches && recipe_craft(slots, recipe, near_table, near_heat)) {
+        ++made;
+    }
+    return made;
+}
+
 /* Anything within a few blocks of the player's waist. */
 static bool block_in_reach(const World *world, const BgPlayer *player, BlockId wanted) {
     const int px = (int)(player->x + 0.5f);

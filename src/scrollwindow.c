@@ -12,6 +12,13 @@ int bg_scrollwindow_fit(float top, float bottom, float pitch) {
     return rows > 0 ? rows : 0;
 }
 
+int bg_scrollwindow_rows_above(float top, float buttons_y, float gap, float pitch) {
+    if (!(gap >= 0.0f)) {
+        gap = 0.0f;
+    }
+    return bg_scrollwindow_fit(top, buttons_y - gap, pitch);
+}
+
 int bg_scrollwindow_first(int first, int selected, int total, int fits) {
     if (total <= 0) {
         return 0;

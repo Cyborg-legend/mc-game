@@ -337,6 +337,16 @@ const BgRecipe *recipe_at(int index);
 bool recipe_can_craft(const BgStack *slots, const BgRecipe *recipe, bool near_table,
                       bool near_heat);
 bool recipe_craft(BgStack *slots, const BgRecipe *recipe, bool near_table, bool near_heat);
+/* How many crafts one bulk request may spend. A pack holds at most a few
+ * hundred items, so this is a bound on the loop rather than a real limit. */
+#define BG_CRAFT_MAX_BATCHES 64
+
+/* Crafts the recipe over and over while the pack can still afford it, up to
+ * `max_batches` times, and returns how many crafts happened. A craft that
+ * would not fit keeps its ingredients, so the loop stops on the same rule a
+ * single craft uses; nothing is spent on a failed batch. */
+int recipe_craft_repeat(BgStack *slots, const BgRecipe *recipe, bool near_table, bool near_heat,
+                        int max_batches);
 
 /* ---- Mob ------------------------------------------------------------- */
 

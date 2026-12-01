@@ -28,6 +28,23 @@ int main(void) {
     expect(bg_scrollwindow_fit(100.0f, 400.0f, -50.0f) == 0, "a negative pitch fits none");
     expect(bg_scrollwindow_fit(100.0f, 149.0f, 50.0f) == 0, "less than a row of room fits none");
 
+    /* The list bottom is the button row, so the gap keeps them apart. */
+    expect(bg_scrollwindow_rows_above(100.0f, 500.0f, 16.0f, 50.0f) ==
+               bg_scrollwindow_fit(100.0f, 484.0f, 50.0f),
+           "the rows stop a gap above the buttons");
+    expect(bg_scrollwindow_rows_above(100.0f, 500.0f, 16.0f, 50.0f) == 7,
+           "seven rows fit above a far button row");
+    expect(bg_scrollwindow_rows_above(100.0f, 300.0f, 16.0f, 50.0f) == 3,
+           "raising the buttons takes rows away");
+    expect(bg_scrollwindow_rows_above(100.0f, 105.0f, 16.0f, 50.0f) == 0,
+           "a button row on top of the list leaves no rows");
+    expect(bg_scrollwindow_rows_above(100.0f, 300.0f, 900.0f, 50.0f) == 0,
+           "a gap wider than the space leaves no rows");
+    expect(bg_scrollwindow_rows_above(100.0f, 300.0f, -20.0f, 50.0f) == 4,
+           "a negative gap is read as none");
+    expect(bg_scrollwindow_rows_above(100.0f, 100.0f, 0.0f, 50.0f) == 0,
+           "buttons level with the list leave no rows");
+
     /* A list that already fits never scrolls. */
     expect(bg_scrollwindow_first(0, 0, 5, 8) == 0, "a short list starts at the top");
     expect(bg_scrollwindow_first(0, 4, 5, 5) == 0, "the last row of a fitting list needs no scroll");
