@@ -136,6 +136,9 @@ typedef struct App {
     /* First world row on screen, so a long list keeps its selection in view
      * instead of running off the bottom of the window. */
     int world_scroll;
+    /* Rows the mouse wheel has asked for but the list has not yet taken: whole
+     * steps are spent each frame, the fraction waits for the next notch. */
+    double world_wheel;
     int active_world;
     int world_delete_confirm; /* row whose DELETE was clicked once */
     int world_sort;          /* order the world list is shown in */
@@ -284,6 +287,19 @@ static void on_key(GLFWwindow *window, int key, int scancode, int action, int mo
     } else if (action == GLFW_RELEASE) {
         g_app.input.keys[key] = false;
     }
+}
+
+/* The wheel only means something on the world list, so it is only counted
+ * there: a flick in another menu must not queue a jump in the list for when the
+ * player next opens it. Scrolling up (a positive offset) walks toward the top. */
+static void on_scroll(GLFWwindow *window, double xoff, double yoff) {
+    (void)window;
+    (void)xoff;
+    if (g_app.state != STATE_WORLDS || g_app.renaming) {
+        g_app.world_wheel = 0.0;
+        return;
+    }
+    g_app.world_wheel -= yoff;
 }
 
 /* Losing the window must never cost the player a hit: the game pauses and
@@ -452,6 +468,20 @@ static bool key_pressed(const App *app, int key) {
         return false;
     }
     return app->input.keys[key] && !app->prev_keys[key];
+}
+
+/* Whether a key is held right now. Held state comes from the same tracking
+ * `key_pressed` reads, so a screen asks once and every gesture on it agrees. */
+static bool key_held(const App *app, int key) {
+    if (key < 0 || key >= INPUT_KEY_COUNT) {
+        return false;
+    }
+    return app->input.keys[key];
+}
+
+/* Either shift counts, so a left-handed hand always works. */
+static bool shift_held(const App *app) {
+    return key_held(app, GLFW_KEY_LEFT_SHIFT) || key_held(app, GLFW_KEY_RIGHT_SHIFT);
 }
 
 /* A press of whatever key the player bound to this action. */
@@ -3953,12 +3983,11 @@ static void handle_inventory_input(App *app, GLFWwindow *window) {
         return;
     }
 
-    /* Shift turns a craft into craft-all, the same way it turns a click into a
-     * whole stack. Named apart from the slot-shift below, which is a different
-     * gesture in the same screen. */
-    const bool bulk_craft = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
-                            glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
-    const int batches = bulk_craft ? BG_CRAFT_MAX_BATCHES : 1;
+    /* Shift turns a craft into craft-all, the same way it turns a click in the
+     * chest into a whole stack. Read once, so every gesture on the screen
+     * agrees about it. */
+    const bool shift = shift_held(app);
+    const int batches = shift ? BG_CRAFT_MAX_BATCHES : 1;
 
     if (key_pressed(app, GLFW_KEY_T) ||
         (app->input.mouse[0] && ui_hit(inventory_sort_rect(app), app->mouse_x, app->mouse_y))) {
@@ -4260,8 +4289,7 @@ static void handle_chest_input(App *app, GLFWwindow *window) {
         return;
     }
 
-    const bool shift = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
-                       glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+    const bool shift = shift_held(app);
 
     /* One key each way, so a full chest is not thirty clicks. */
     if (key_pressed(app, GLFW_KEY_R)) {
@@ -4666,6 +4694,21 @@ static void handle_worlds_input(App *app, GLFWwindow *window) {
     /* The window follows the selection, so the rows below are the ones on
      * screen and a click lands on the row under the pointer. */
     worlds_keep_choice_visible(app);
+
+    /* A wheel turns the window itself rather than the choice, and the choice
+     * is then pulled into the rows now on screen: Enter never plays a world the
+     * player cannot see. Only whole notches are spent, so a trackpad's fraction
+     * of a row waits for the rest instead of being thrown away. */
+    if (app->world_wheel <= -1.0 || app->world_wheel >= 1.0) {
+        const int rows = worlds_visible_rows(app);
+        const int steps = (int)app->world_wheel;
+        app->world_wheel -= (double)steps;
+        app->world_scroll =
+            bg_scrollwindow_scroll(app->world_scroll, steps, app->world_count, rows);
+        app->world_choice =
+            bg_scrollwindow_pick(app->world_scroll, app->world_choice, app->world_count, rows);
+        app->world_delete_confirm = -1;
+    }
 
     /* The list order is a setting of its own, so it outlives the screen. */
     if (key_pressed(app, GLFW_KEY_O)) {
@@ -5620,6 +5663,7 @@ int main(void) {
     glfwSetCharCallback(window, on_char);
     glfwSetMouseButtonCallback(window, on_mouse_button);
     glfwSetCursorPosCallback(window, on_cursor);
+    glfwSetScrollCallback(window, on_scroll);
     glfwSetFramebufferSizeCallback(window, on_framebuffer_size);
     glfwSetWindowFocusCallback(window, on_focus);
 

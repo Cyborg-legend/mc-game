@@ -102,8 +102,11 @@ one and wrapping to the end shows the end, and only rows actually on screen can
 be clicked. The bottom of the list is the button row itself, asked for its own
 position and then left a clear gap, so the two cannot drift into each other. A
 list with more worlds than fit says which rows are showing (`5-8 OF 8`) under
-the order line. `src/scrollwindow.c` holds that arithmetic and the headless
-`scrollwindow` check covers it.
+the order line. The mouse wheel turns the window by a row a notch, stops at
+either end instead of running past it, and pulls the highlighted world into the
+rows now on screen, so Enter always plays a world you can see; a trackpad's part
+of a row is kept for the next notch. `src/scrollwindow.c` holds that arithmetic
+and the headless `scrollwindow` check covers it.
 
 Terrain is a pure function of the seed: `world_generate_chunk_blocks` reads
 nothing but the seed, the realm and the chunk's coordinates, so the same seed

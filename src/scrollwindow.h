@@ -30,6 +30,16 @@ int bg_scrollwindow_rows_above(float top, float buttons_y, float gap, float pitc
  * shorter list or a wrapped selection all end somewhere sane. */
 int bg_scrollwindow_first(int first, int selected, int total, int fits);
 
+/* The window after `steps` rows of mouse wheel, positive walking further down
+ * the list. It stops at the first and last windows instead of running past
+ * them, so one flick at either end does not leave a scroll to undo. */
+int bg_scrollwindow_scroll(int first, int steps, int total, int fits);
+
+/* The selection pulled into the window that shows it. A wheel moves the
+ * window, not the choice, so without this Enter could play a row that is off
+ * screen; clamping here keeps the highlight on a row the player can see. */
+int bg_scrollwindow_pick(int first, int choice, int total, int fits);
+
 /* Whether row `index` is inside the window and inside the list. */
 bool bg_scrollwindow_visible(int first, int index, int total, int fits);
 

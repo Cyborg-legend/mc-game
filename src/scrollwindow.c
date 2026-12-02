@@ -54,6 +54,61 @@ int bg_scrollwindow_first(int first, int selected, int total, int fits) {
     return first;
 }
 
+int bg_scrollwindow_scroll(int first, int steps, int total, int fits) {
+    if (total <= 0) {
+        return 0;
+    }
+    if (fits < 1) {
+        fits = 1;
+    }
+    const int last_first = total > fits ? total - fits : 0;
+    if (first < 0) {
+        first = 0;
+    }
+    if (first > last_first) {
+        first = last_first;
+    }
+
+    /* Compared against the room left rather than added first, so a huge wheel
+     * delta cannot overflow the int before it is clamped. */
+    if (steps > 0) {
+        return steps > last_first - first ? last_first : first + steps;
+    }
+    if (steps < 0) {
+        return steps < -first ? 0 : first + steps;
+    }
+    return first;
+}
+
+int bg_scrollwindow_pick(int first, int choice, int total, int fits) {
+    if (total <= 0) {
+        return 0;
+    }
+    if (fits < 1) {
+        fits = 1;
+    }
+    const int last_first = total > fits ? total - fits : 0;
+    if (first < 0) {
+        first = 0;
+    }
+    if (first > last_first) {
+        first = last_first;
+    }
+    if (choice < 0) {
+        choice = 0;
+    }
+    if (choice >= total) {
+        choice = total - 1;
+    }
+    if (choice < first) {
+        return first;
+    }
+    if (choice >= first + fits) {
+        return first + fits - 1;
+    }
+    return choice;
+}
+
 bool bg_scrollwindow_visible(int first, int index, int total, int fits) {
     if (total <= 0 || index < 0 || index >= total) {
         return false;

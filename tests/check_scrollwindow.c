@@ -137,6 +137,53 @@ int main(void) {
     bg_scrollwindow_label(0, 10, 4, label, 4);
     expect(strlen(label) < 4, "and the label is truncated, not overrun");
 
+    /* The wheel turns the window, and stops at either end. */
+    expect(bg_scrollwindow_scroll(0, 3, 24, 8) == 3, "three notches down walk three rows");
+    expect(bg_scrollwindow_scroll(3, -2, 24, 8) == 1, "two notches up walk two rows back");
+    expect(bg_scrollwindow_scroll(0, -5, 24, 8) == 0, "scrolling up at the top stays put");
+    expect(bg_scrollwindow_scroll(16, 5, 24, 8) == 16, "scrolling down at the end stays put");
+    expect(bg_scrollwindow_scroll(0, 999, 24, 8) == 16, "a fast flick lands on the last window");
+    expect(bg_scrollwindow_scroll(16, -999, 24, 8) == 0, "a fast flick back lands on the top");
+    expect(bg_scrollwindow_scroll(4, 0, 24, 8) == 4, "no wheel movement moves nothing");
+    expect(bg_scrollwindow_scroll(4, 2, 5, 8) == 0, "a list that fits never scrolls");
+    expect(bg_scrollwindow_scroll(9, 2, 0, 8) == 0, "an empty list has nothing to scroll");
+    expect(bg_scrollwindow_scroll(-4, 2, 24, 8) == 2, "a stale window is read back into range first");
+    expect(bg_scrollwindow_scroll(99, -2, 24, 8) == 14, "a window past the end is pulled back first");
+    expect(bg_scrollwindow_scroll(0, 2, 24, 0) == 2, "a window of no rows is read as one row");
+
+    /* A wheel moves the window, so the choice is pulled into what it shows. */
+    expect(bg_scrollwindow_pick(0, 12, 24, 8) == 7, "a wheel past the choice pulls it to the last row");
+    expect(bg_scrollwindow_pick(8, 2, 24, 8) == 8, "a wheel above the choice pulls it to the first row");
+    expect(bg_scrollwindow_pick(4, 6, 24, 8) == 6, "a choice on screen keeps its row");
+    expect(bg_scrollwindow_pick(0, 99, 24, 8) == 7, "a choice past the list is read to its last row");
+    expect(bg_scrollwindow_pick(0, -3, 24, 8) == 0, "a choice before the list is read to the top");
+    expect(bg_scrollwindow_pick(3, 5, 1, 8) == 0, "a single-world list keeps its only choice");
+    expect(bg_scrollwindow_pick(0, 5, 0, 8) == 0, "an empty list picks nothing");
+    expect(bg_scrollwindow_pick(0, 20, 24, 0) == 0, "a window of no rows shows only its first row");
+
+    /* However far the wheel turns, the highlight stays on a row on screen. */
+    {
+        int bad = 0;
+        for (int total = 0; total <= 20; ++total) {
+            for (int fits = 1; fits <= 6; ++fits) {
+                for (int first = 0; first <= total; ++first) {
+                    for (int steps = -5; steps <= 5; ++steps) {
+                        const int scrolled = bg_scrollwindow_scroll(first, steps, total, fits);
+                        for (int choice = 0; choice <= total; ++choice) {
+                            const int picked =
+                                bg_scrollwindow_pick(scrolled, choice, total, fits);
+                            if (total > 0 &&
+                                !bg_scrollwindow_visible(scrolled, picked, total, fits)) {
+                                ++bad;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        expect(bad == 0, "a wheel scroll always leaves the choice on a visible row");
+    }
+
     if (failures == 0) {
         printf("scrollwindow: %d checks passed\n", checks);
         return 0;
