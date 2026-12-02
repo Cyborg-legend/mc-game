@@ -1200,15 +1200,30 @@ static void world_realm_path(int id, Dimension dimension, char *out, size_t size
     }
 }
 
+/* Whether a realm still has something to open: the save itself, or one of the
+ * backups beside it. A world whose save was lost but whose chain survives stays
+ * listed, so the restore key can put a generation back instead of the world
+ * quietly disappearing from the menu. */
 static bool world_file_exists(int id, Dimension dimension) {
     char path[96];
     world_realm_path(id, dimension, path, sizeof(path));
     FILE *probe = fopen(path, "rb");
-    if (!probe) {
-        return false;
+    if (probe) {
+        fclose(probe);
+        return true;
     }
-    fclose(probe);
-    return true;
+    for (int slot = 0; slot < BG_BACKUP_SLOTS; ++slot) {
+        char backup[144];
+        if (bg_backup_path(path, slot, backup, sizeof(backup)) != 0) {
+            continue;
+        }
+        probe = fopen(backup, "rb");
+        if (probe) {
+            fclose(probe);
+            return true;
+        }
+    }
+    return false;
 }
 
 /* The list of worlds is the only thing naming them, so it is swapped in the
@@ -1304,8 +1319,8 @@ static void worlds_read_index(App *app) {
         worlds_read_index_file(app, backup);
     }
     /* Both copies can go missing, and a damaged one can forget a world. The
-     * saves are the record that cannot lose the list, so every world they name
-     * is listed even when the index never mentioned it. */
+     * saves are the record that cannot lose the list, so every world they or
+     * their backups name is listed even when the index never mentioned it. */
     worlds_recover_from_disk(app);
 }
 
@@ -1344,25 +1359,36 @@ static uint64_t world_file_stamp(const char *path) {
 #endif
 }
 
-/* Adds one directory name to the scan if it is a save this build understands. */
+/* Adds one directory name to the scan if it is a save or a backup this build
+ * understands. The name identifies the file; the path is rebuilt from the slot
+ * and realm, so a backup is peeked for its own seed and time even when the save
+ * it belongs to is gone. */
 static void worlds_scan_name(BgWorldScan *scan, const char *name) {
     int id = 0;
     int realm = 0;
-    if (!bg_worldscan_name(name, &id, &realm)) {
+    int backup = -1;
+    if (!bg_worldscan_name(name, &id, &realm, &backup)) {
         return;
     }
-    char path[288];
-    snprintf(path, sizeof(path), "%s/%s", WORLD_DIR, name);
+    char save[96];
+    world_realm_path(id, (Dimension)realm, save, sizeof(save));
+    char path[144];
+    if (backup < 0) {
+        snprintf(path, sizeof(path), "%s", save);
+    } else if (bg_backup_path(save, backup, path, sizeof(path)) != 0) {
+        return;
+    }
     uint64_t seed = 0;
     int dimension = 0;
     const bool has_seed = save_peek(path, &seed, &dimension);
-    bg_worldscan_add(scan, id, realm, has_seed, seed, world_file_stamp(path));
+    bg_worldscan_add(scan, id, realm, backup, has_seed, seed, world_file_stamp(path));
 }
 
-/* Lists the worlds the saves on disk name but the index does not, so a lost or
- * damaged `worlds.idx` cannot make the player's worlds disappear. The names the
- * index held are gone with it, so a recovered world is named after its slot and
- * kept clear of the names already shown. */
+/* Lists the worlds the saves and their backups on disk name but the index does
+ * not, so a lost or damaged `worlds.idx` cannot make the player's worlds
+ * disappear, and neither can losing a save while its backup chain remains. The
+ * names the index held are gone with it, so a recovered world is named after its
+ * slot and kept clear of the names already shown. */
 static void worlds_recover_from_disk(App *app) {
     BgWorldScan scan;
     bg_worldscan_init(&scan);
@@ -1388,6 +1414,7 @@ static void worlds_recover_from_disk(App *app) {
     bg_worldscan_sort(&scan);
 
     int added = 0;
+    int from_backups = 0;
     for (int i = 0; i < scan.count && app->world_count < MAX_WORLDS; ++i) {
         const BgWorldScanEntry *found = &scan.entries[i];
         bool listed = false;
@@ -1413,12 +1440,16 @@ static void worlds_recover_from_disk(App *app) {
         snprintf(entry->name, sizeof(entry->name), "%s", base);
         bg_world_unique_name(metas, app->world_count - 1, base, entry->name, sizeof(entry->name));
         ++added;
+        if (!found->live) {
+            ++from_backups;
+        }
     }
     if (added > 0) {
         /* Keep the rebuilt list on disk, so the next launch reads it back with
          * the names it just handed out. */
         worlds_write_index(app);
-        fprintf(stderr, "Recovered %d world%s from their saves\n", added, added == 1 ? "" : "s");
+        fprintf(stderr, "Recovered %d world%s from their saves%s\n", added, added == 1 ? "" : "s",
+                from_backups > 0 ? " (some only from backups)" : "");
     }
 }
 

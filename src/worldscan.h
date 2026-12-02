@@ -10,6 +10,11 @@
  * and realm, so a scan of `worlds/` can list them again; the caller peeks each
  * save for its seed and play time and gives the recovered entry a name.
  *
+ * The backups beside a save count too. A world whose main saves are all gone
+ * but whose `<save>.sav.bak` chain survives is still a world: it is listed so
+ * the player can press the restore key and put the newest backup back instead
+ * of the world quietly disappearing.
+ *
  * This file only works on names, ids and bits: no filesystem, no GL. The
  * headless `worldscan` check covers all of it. */
 
@@ -18,8 +23,10 @@
 
 typedef struct BgWorldScanEntry {
     int id;
-    uint32_t realms; /* bit n set when realm n has a save */
-    bool has_seed;   /* a save of this world gave up its seed */
+    uint32_t realms;  /* bit n set when realm n has a live save */
+    uint32_t backups; /* bit n set when realm n has a backup on disk */
+    bool live;        /* at least one realm still has the save itself */
+    bool has_seed;    /* a save of this world gave up its seed */
     uint64_t seed;
     uint64_t played; /* newest stamp seen among the realm saves */
 } BgWorldScanEntry;
@@ -31,28 +38,34 @@ typedef struct BgWorldScan {
 
 void bg_worldscan_init(BgWorldScan *scan);
 
-/* 1 when `name` is one of this build's slot saves, filling `id` and `realm`;
- * 0 for anything else. Accepted exactly: `slot_<id>.sav`, `slot_<id>_under.sav`
- * and `slot_<id>_cinder.sav`, where <id> is decimal with no sign and no leading
- * zero. The temporary and backup copies a save leaves behind (`slot_3.sav.tmp`,
- * `slot_3.sav.bak.1`) are therefore ignored. Either output may be NULL. */
-int bg_worldscan_name(const char *name, int *id, int *realm);
+/* 1 when `name` is one of this build's slot saves or a backup of one, filling
+ * `id`, `realm` and `backup`; 0 for anything else. Accepted exactly:
+ * `slot_<id>.sav`, `slot_<id>_under.sav` and `slot_<id>_cinder.sav`, each with
+ * an optional backup suffix — `.bak` for slot 0, `.bak.1` and `.bak.2` for the
+ * later slots, the same names `bg_backup_path` writes. `<id>` is decimal with no
+ * sign and no leading zero, so a copied file cannot alias another slot.
+ * `backup` receives -1 for the save itself and the slot number for a backup.
+ * Any of the outputs may be NULL. */
+int bg_worldscan_name(const char *name, int *id, int *realm, int *backup);
 
-/* Records the save of `id` in `realm`. A repeated id merges into the entry
- * already there: realms add up, a real seed replaces an unknown one and the
- * newest stamp wins. Returns 1 when the entry is new, 0 when it merged, and -1
- * when it is not a world slot (id below 1, realm out of range) or the scan has
- * no room left for a new id. */
-int bg_worldscan_add(BgWorldScan *scan, int id, int realm, bool has_seed, uint64_t seed,
-                     uint64_t played);
+/* Records one save or backup of `id` in `realm`, with `backup` -1 for the save
+ * itself or a backup slot. A repeated id merges into the entry already there:
+ * realms and the realms with a backup add up, a real seed replaces an unknown
+ * one and the newest stamp wins. Returns 1 when the entry is new, 0 when it
+ * merged, and -1
+ * when it is not a world slot (id below 1, realm or backup slot out of range) or
+ * the scan has no room left for a new id. */
+int bg_worldscan_add(BgWorldScan *scan, int id, int realm, int backup, bool has_seed,
+                     uint64_t seed, uint64_t played);
 
 /* Puts the entries in slot order (id ascending), so a rebuilt list reads the
  * same way whatever order the directory came back in. */
 void bg_worldscan_sort(BgWorldScan *scan);
 
-/* The realm a recovered world reopens in: the lowest one with a save, which is
- * the Upperworld whenever it exists. Never returns a realm outside the entry's
- * own mask. */
+/* The realm a recovered world reopens in: the lowest one that still has its
+ * save, which is the Upperworld whenever it exists, and the lowest one with a
+ * backup when no save is left. Never returns a realm the entry knows nothing
+ * about. */
 int bg_worldscan_realm(const BgWorldScanEntry *entry);
 
 #endif /* BLOCKFORGE_C_WORLDSCAN_H */

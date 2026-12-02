@@ -409,6 +409,10 @@ Worlds live in `worlds/` next to the executable:
   still on disk. A world recovered this way is named `World <id>` until it is
   renamed. `src/worldscan.c` holds the name parsing, and the headless `worldscan`
   check covers it.
+- A backup counts as a world too. If `<save>.sav` is gone but any file of its
+  `.sav.bak` chain survives, the world stays in the list (the index keeps it and
+  the rescan finds it) so the restore key can put the newest readable generation
+  back where the save was.
 - Each save keeps its previous generations as `<name>.sav.bak`,
   `<name>.sav.bak.1` and `<name>.sav.bak.2`. Every save rotates the chain one
   step deeper and drops the oldest, so a damaged save can fall back a few saves
