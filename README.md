@@ -86,7 +86,11 @@ Each row of the world list shows a small seed-derived preview of the world, the
 realm it was last saved in and how long ago it was last played (`PLAYED 3 H
 AGO`, `NEVER PLAYED`). The stamp is written when a world is opened. Pressing
 `B` on the selected world puts its newest readable backup back in place, so a
-save that will not open does not cost the world.
+save that will not open does not cost the world. When a world has no readable
+save left, the row says `BACKUP ONLY` there instead of a play time (Enter opens
+it from the newest backup), and `SAVES UNREADABLE` when nothing can be opened at
+all. `src/worldhealth.c` decides that wording, and the headless `worldhealth`
+check covers it.
 
 The list can be ordered by **recent** (the last world played first, never-played
 ones last), by **name** (A to Z, ignoring case) or by **created** (oldest slot

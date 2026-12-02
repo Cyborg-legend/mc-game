@@ -12,10 +12,14 @@
  * readable and does the loading. The headless `loadorder` check covers it. */
 
 #include "backup.h"
+#include "worldmeta.h"
 
-/* The most candidates a plan can hold: three realms, each with its save and a
- * full backup chain. */
-#define BG_LOADORDER_MAX ((BG_BACKUP_SLOTS + 1) * 3)
+/* The files one realm can offer: its save and a full backup chain. */
+#define BG_LOADORDER_PER_REALM (BG_BACKUP_SLOTS + 1)
+
+/* The most candidates a plan can hold, for every realm the game has. Adding a
+ * realm grows the plan with it instead of leaving room behind. */
+#define BG_LOADORDER_MAX (BG_LOADORDER_PER_REALM * BG_WORLD_REALMS)
 
 typedef struct BgLoadCandidate {
     int realm;

@@ -253,6 +253,13 @@ if(BUILD_TESTING)
     bfc_check(check_loadorder)
     add_test(NAME loadorder COMMAND check_loadorder)
 
+    add_executable(check_worldhealth
+        ${BFC_ROOT}/tests/check_worldhealth.c
+        ${BFC_ROOT}/src/worldhealth.c
+    )
+    bfc_check(check_worldhealth)
+    add_test(NAME worldhealth COMMAND check_worldhealth)
+
     add_executable(check_gltrace
         ${BFC_ROOT}/tests/check_gltrace.c
         ${BFC_ROOT}/src/gltrace.c
