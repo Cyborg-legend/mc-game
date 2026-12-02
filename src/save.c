@@ -260,25 +260,38 @@ bool save_world(const char *path, const World *world, const BgPlayer *player) {
 /* Whether a file starts like a save this build can read. Restoring a backup
  * uses this before overwriting the live save, so a truncated copy cannot be
  * promoted by accident; the full parse still happens when the world loads. */
-bool save_probe(const char *path) {
+bool save_peek(const char *path, uint64_t *seed, int *dimension) {
     FILE *file = fopen(path, "rb");
     if (!file) {
         return false;
     }
     uint32_t magic = 0;
     uint32_t version = 0;
-    uint64_t seed = 0;
-    uint8_t dimension = 0;
+    uint64_t found_seed = 0;
+    uint8_t found_dimension = 0;
     uint32_t chunk_count = 0;
     const bool read_ok = fread(&magic, sizeof(magic), 1, file) == 1 &&
                          fread(&version, sizeof(version), 1, file) == 1 &&
-                         fread(&seed, sizeof(seed), 1, file) == 1 &&
-                         fread(&dimension, sizeof(dimension), 1, file) == 1 &&
+                         fread(&found_seed, sizeof(found_seed), 1, file) == 1 &&
+                         fread(&found_dimension, sizeof(found_dimension), 1, file) == 1 &&
                          fread(&chunk_count, sizeof(chunk_count), 1, file) == 1;
     fclose(file);
-    return read_ok && magic == SAVE_MAGIC && version >= OLDEST_VERSION &&
-           version <= SAVE_VERSION && dimension <= (uint8_t)BG_CINDERHOLD &&
-           chunk_count <= 200000u;
+    if (!read_ok || magic != SAVE_MAGIC || version < OLDEST_VERSION ||
+        version > SAVE_VERSION || found_dimension > (uint8_t)BG_CINDERHOLD ||
+        chunk_count > 200000u) {
+        return false;
+    }
+    if (seed) {
+        *seed = found_seed;
+    }
+    if (dimension) {
+        *dimension = (int)found_dimension;
+    }
+    return true;
+}
+
+bool save_probe(const char *path) {
+    return save_peek(path, NULL, NULL);
 }
 
 /* -------------------------------------------------------------- loading */

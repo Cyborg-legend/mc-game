@@ -239,6 +239,13 @@ if(BUILD_TESTING)
     bfc_check(check_worldmeta)
     add_test(NAME worldmeta COMMAND check_worldmeta)
 
+    add_executable(check_worldscan
+        ${BFC_ROOT}/tests/check_worldscan.c
+        ${BFC_ROOT}/src/worldscan.c
+    )
+    bfc_check(check_worldscan)
+    add_test(NAME worldscan COMMAND check_worldscan)
+
     add_executable(check_gltrace
         ${BFC_ROOT}/tests/check_gltrace.c
         ${BFC_ROOT}/src/gltrace.c

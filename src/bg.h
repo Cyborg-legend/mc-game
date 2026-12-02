@@ -549,6 +549,12 @@ bool load_world(const char *path, World *world, BgPlayer *player);
  * every backup before overwriting a live save with one. */
 bool save_probe(const char *path);
 
+/* The seed and realm a save records at its head, without loading any terrain.
+ * Used to rebuild the world list when its index is gone: the saves still say
+ * which world they belong to and how it was generated. Either output may be
+ * NULL. False for anything save_probe refuses. */
+bool save_peek(const char *path, uint64_t *seed, int *dimension);
+
 /* ---- Dropped items --------------------------------------------------- */
 
 #define MAX_DROPS 64

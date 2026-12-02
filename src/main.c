@@ -24,6 +24,7 @@
 #include "uiscale.h"
 #include "windowsize.h"
 #include "worldmeta.h"
+#include "worldscan.h"
 #include "gltrace.h"
 #include "chunkworker.h"
 #include "texture.h"
@@ -247,6 +248,7 @@ static void set_cursor_captured(GLFWwindow *window, bool captured);
 static void ensure_world_dir(void);
 static void set_toast(App *app, const char *text);
 static void settings_save(const App *app);
+static void worlds_recover_from_disk(App *app);
 
 /* ------------------------------------------------------------- callbacks */
 
@@ -1294,14 +1296,17 @@ static void worlds_read_index_file(App *app, const char *path) {
 static void worlds_read_index(App *app) {
     app->world_count = 0;
     worlds_read_index_file(app, WORLD_INDEX);
-    if (app->world_count > 0) {
-        return;
+    if (app->world_count == 0) {
+        /* Nothing usable was listed: the previous generation may still name the
+         * worlds the player has on disk. */
+        char backup[128];
+        snprintf(backup, sizeof(backup), "%s.bak", WORLD_INDEX);
+        worlds_read_index_file(app, backup);
     }
-    /* Nothing usable was listed: the previous generation may still name the
-     * worlds the player has on disk. */
-    char backup[128];
-    snprintf(backup, sizeof(backup), "%s.bak", WORLD_INDEX);
-    worlds_read_index_file(app, backup);
+    /* Both copies can go missing, and a damaged one can forget a world. The
+     * saves are the record that cannot lose the list, so every world they name
+     * is listed even when the index never mentioned it. */
+    worlds_recover_from_disk(app);
 }
 
 /* The list as the pure ordering tools see it, without the app's own types. */
@@ -1312,6 +1317,108 @@ static void worlds_meta(const App *app, BgWorldMeta *out) {
         out[i].seed = app->worlds[i].seed;
         out[i].dimension = (int)app->worlds[i].dimension;
         out[i].played = app->worlds[i].played;
+    }
+}
+
+/* When a save was last written, as a Unix stamp; 0 when the filesystem will not
+ * say. A rebuilt world has no listed play time, so the file's own time stands in
+ * for it and the RECENT order still means something. */
+static uint64_t world_file_stamp(const char *path) {
+#ifdef _WIN32
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    if (!GetFileAttributesExA(path, GetFileExInfoStandard, &data)) {
+        return 0;
+    }
+    ULARGE_INTEGER ticks;
+    ticks.LowPart = data.ftLastWriteTime.dwLowDateTime;
+    ticks.HighPart = data.ftLastWriteTime.dwHighDateTime;
+    /* FILETIME steps in 100ns from 1601; the list stamps Unix seconds. */
+    const uint64_t whole = ticks.QuadPart / 10000000ull;
+    return whole > 11644473600ull ? whole - 11644473600ull : 0;
+#else
+    struct stat info;
+    if (stat(path, &info) != 0 || info.st_mtime <= 0) {
+        return 0;
+    }
+    return (uint64_t)info.st_mtime;
+#endif
+}
+
+/* Adds one directory name to the scan if it is a save this build understands. */
+static void worlds_scan_name(BgWorldScan *scan, const char *name) {
+    int id = 0;
+    int realm = 0;
+    if (!bg_worldscan_name(name, &id, &realm)) {
+        return;
+    }
+    char path[288];
+    snprintf(path, sizeof(path), "%s/%s", WORLD_DIR, name);
+    uint64_t seed = 0;
+    int dimension = 0;
+    const bool has_seed = save_peek(path, &seed, &dimension);
+    bg_worldscan_add(scan, id, realm, has_seed, seed, world_file_stamp(path));
+}
+
+/* Lists the worlds the saves on disk name but the index does not, so a lost or
+ * damaged `worlds.idx` cannot make the player's worlds disappear. The names the
+ * index held are gone with it, so a recovered world is named after its slot and
+ * kept clear of the names already shown. */
+static void worlds_recover_from_disk(App *app) {
+    BgWorldScan scan;
+    bg_worldscan_init(&scan);
+#ifdef _WIN32
+    WIN32_FIND_DATAA data;
+    HANDLE handle = FindFirstFileA(WORLD_DIR "/*.sav", &data);
+    if (handle != INVALID_HANDLE_VALUE) {
+        do {
+            worlds_scan_name(&scan, data.cFileName);
+        } while (FindNextFileA(handle, &data));
+        FindClose(handle);
+    }
+#else
+    DIR *dir = opendir(WORLD_DIR);
+    if (dir) {
+        struct dirent *found = NULL;
+        while ((found = readdir(dir)) != NULL) {
+            worlds_scan_name(&scan, found->d_name);
+        }
+        closedir(dir);
+    }
+#endif
+    bg_worldscan_sort(&scan);
+
+    int added = 0;
+    for (int i = 0; i < scan.count && app->world_count < MAX_WORLDS; ++i) {
+        const BgWorldScanEntry *found = &scan.entries[i];
+        bool listed = false;
+        for (int w = 0; w < app->world_count; ++w) {
+            if (app->worlds[w].id == found->id) {
+                listed = true;
+                break;
+            }
+        }
+        if (listed) {
+            continue;
+        }
+        BgWorldMeta metas[MAX_WORLDS];
+        worlds_meta(app, metas);
+        char base[WORLD_NAME_MAX];
+        snprintf(base, sizeof(base), "World %d", found->id);
+
+        WorldEntry *entry = &app->worlds[app->world_count++];
+        entry->id = found->id;
+        entry->seed = found->seed;
+        entry->dimension = (Dimension)bg_worldscan_realm(found);
+        entry->played = found->played;
+        snprintf(entry->name, sizeof(entry->name), "%s", base);
+        bg_world_unique_name(metas, app->world_count - 1, base, entry->name, sizeof(entry->name));
+        ++added;
+    }
+    if (added > 0) {
+        /* Keep the rebuilt list on disk, so the next launch reads it back with
+         * the names it just handed out. */
+        worlds_write_index(app);
+        fprintf(stderr, "Recovered %d world%s from their saves\n", added, added == 1 ? "" : "s");
     }
 }
 

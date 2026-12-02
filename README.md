@@ -402,6 +402,13 @@ Worlds live in `worlds/` next to the executable:
   written by older builds (without the stamp) still load.
 - `worlds/slot_<id>.sav`, `slot_<id>_under.sav`, `slot_<id>_cinder.sav` are the
   Upperworld, Underworld and Cinderhold saves for one world.
+- Those save names are also the fallback list. When `worlds.idx` and its `.bak`
+  are both lost or unreadable, the game rescans `worlds/` and lists every slot it
+  finds, reads the seed back from the head of the save and uses the file's time
+  as the last-played stamp, so a lost index no longer hides the worlds that are
+  still on disk. A world recovered this way is named `World <id>` until it is
+  renamed. `src/worldscan.c` holds the name parsing, and the headless `worldscan`
+  check covers it.
 - Each save keeps its previous generations as `<name>.sav.bak`,
   `<name>.sav.bak.1` and `<name>.sav.bak.2`. Every save rotates the chain one
   step deeper and drops the oldest, so a damaged save can fall back a few saves
