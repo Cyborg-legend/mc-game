@@ -246,6 +246,13 @@ if(BUILD_TESTING)
     bfc_check(check_worldscan)
     add_test(NAME worldscan COMMAND check_worldscan)
 
+    add_executable(check_loadorder
+        ${BFC_ROOT}/tests/check_loadorder.c
+        ${BFC_ROOT}/src/loadorder.c
+    )
+    bfc_check(check_loadorder)
+    add_test(NAME loadorder COMMAND check_loadorder)
+
     add_executable(check_gltrace
         ${BFC_ROOT}/tests/check_gltrace.c
         ${BFC_ROOT}/src/gltrace.c

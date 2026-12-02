@@ -412,7 +412,11 @@ Worlds live in `worlds/` next to the executable:
 - A backup counts as a world too. If `<save>.sav` is gone but any file of its
   `.sav.bak` chain survives, the world stays in the list (the index keeps it and
   the rescan finds it) so the restore key can put the newest readable generation
-  back where the save was.
+  back where the save was. Opening such a world does the same by itself: the game
+  tries the save, then its backups newest first, then the other realms, and puts
+  the generation it opened back in place of the missing file, so the world can
+  be played instead of only restored. `src/loadorder.c` holds that order and the
+  headless `loadorder` check covers it.
 - Each save keeps its previous generations as `<name>.sav.bak`,
   `<name>.sav.bak.1` and `<name>.sav.bak.2`. Every save rotates the chain one
   step deeper and drops the oldest, so a damaged save can fall back a few saves

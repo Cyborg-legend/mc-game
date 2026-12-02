@@ -25,6 +25,7 @@
 #include "windowsize.h"
 #include "worldmeta.h"
 #include "worldscan.h"
+#include "loadorder.h"
 #include "gltrace.h"
 #include "chunkworker.h"
 #include "texture.h"
@@ -2601,23 +2602,61 @@ static bool load_game(App *app, GLFWwindow *window) {
     }
 
     const int index = app->world_choice;
-    char path[96];
     const int realm_id = app->worlds[index].id;
     const Dimension listed = app->worlds[index].dimension;
-    world_realm_path(realm_id, listed, path, sizeof(path));
-    bool restored = load_world(path, &app->world, &app->player) &&
-                    app->world.dimension == listed;
-    /* Another realm may be the only one saved (or the listed one is gone). */
-    for (int realm = 0; !restored && realm < REALM_COUNT; ++realm) {
-        if (kRealms[realm] == listed) {
+    char name[WORLD_NAME_MAX];
+    snprintf(name, sizeof(name), "%s", app->worlds[index].name);
+
+    /* Which backups are readable, per realm. The plan tries the save itself
+     * first, then the backups newest first, so a world whose main save was lost
+     * still opens from its best surviving copy instead of refusing to load.
+     * Another realm may be the only one saved, so it comes after the listed one. */
+    unsigned backups[REALM_COUNT] = {0};
+    for (int realm = 0; realm < REALM_COUNT; ++realm) {
+        char save[96];
+        world_realm_path(realm_id, kRealms[realm], save, sizeof(save));
+        for (int slot = 0; slot < BG_BACKUP_SLOTS; ++slot) {
+            char backup[144];
+            if (bg_backup_path(save, slot, backup, sizeof(backup)) == 0 && save_probe(backup)) {
+                backups[realm] |= 1u << slot;
+            }
+        }
+    }
+    BgLoadCandidate plan[BG_LOADORDER_MAX];
+    const int candidates =
+        bg_loadorder_plan((int)listed, REALM_COUNT, backups, plan, BG_LOADORDER_MAX);
+
+    bool restored = false;
+    bool from_backup = false;
+    for (int i = 0; i < candidates && !restored; ++i) {
+        char save[96];
+        world_realm_path(realm_id, kRealms[plan[i].realm], save, sizeof(save));
+        char path[144];
+        if (plan[i].backup < 0) {
+            snprintf(path, sizeof(path), "%s", save);
+        } else if (bg_backup_path(save, plan[i].backup, path, sizeof(path)) != 0) {
             continue;
         }
-        world_realm_path(realm_id, kRealms[realm], path, sizeof(path));
-        restored = load_world(path, &app->world, &app->player) &&
-                   app->world.dimension == kRealms[realm];
+        if (!load_world(path, &app->world, &app->player) ||
+            app->world.dimension != kRealms[plan[i].realm]) {
+            continue;
+        }
+        restored = true;
+        if (plan[i].backup >= 0) {
+            /* The missing save is where the game keeps writing, so the
+             * generation just opened goes back in its place. A failed copy is
+             * not fatal: the world is loaded and the next save writes the file. */
+            from_backup = true;
+            copy_file_bytes(path, save);
+        }
     }
     if (!restored) {
         return false;
+    }
+    if (from_backup) {
+        char message[80];
+        snprintf(message, sizeof(message), "Opened %s from a backup.", name);
+        set_toast(app, message);
     }
 
     app->active_world = index;
