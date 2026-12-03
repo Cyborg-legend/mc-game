@@ -574,6 +574,12 @@ typedef struct BgDrop {
 bool world_drop_item(BgDrop *drops, int *drop_count, const BgPlayer *player,
                      uint16_t item, int count);
 
+/* Hands a mined or collected stack to the pack and throws whatever will not fit
+ * beside the player, so a full inventory never deletes it. Returns how many of
+ * the stack the pack kept. */
+int bg_pickup_give(BgDrop *drops, int *drop_count, BgPlayer *player, uint16_t item,
+                   int count);
+
 /* Applies gravity, picks items up when the player is close. */
 void drops_update(BgDrop *drops, int *drop_count, const World *world, BgPlayer *player,
                   float dt);

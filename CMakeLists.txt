@@ -298,6 +298,15 @@ if(BUILD_TESTING)
     bfc_check(check_texturepack)
     add_test(NAME texturepack COMMAND check_texturepack)
 
+    add_executable(check_pickup
+        ${BFC_ROOT}/tests/check_pickup.c
+        ${BFC_ROOT}/src/drops.c
+        ${BFC_ROOT}/src/inventory.c
+        ${BFC_ROOT}/src/world.c
+    )
+    bfc_check(check_pickup)
+    add_test(NAME pickup COMMAND check_pickup)
+
     add_executable(check_windowsize
         ${BFC_ROOT}/tests/check_windowsize.c
         ${BFC_ROOT}/src/windowsize.c

@@ -370,7 +370,10 @@ the whole atlas at once. Any size works for a single tile; the image is scaled
 to 32x32.
 
 ZIP entries may be stored or DEFLATE-compressed, which is what every packer
-writes by default. PNGs may be 8-bit grey, grey+alpha, RGB, RGBA or palette and
+writes by default. A stored entry is copied verbatim, so the archive's two size
+fields must agree and point inside the file; a pack that claims more bytes than
+it holds is refused instead of read past its own data. The headless
+`texturepack` check covers that rule. PNGs may be 8-bit grey, grey+alpha, RGB, RGBA or palette and
 must not be interlaced; BMPs may be uncompressed 24- or 32-bit.
 
 Without a pack, the flat `textures/` folder still works: `textures/atlas.png`
@@ -397,6 +400,13 @@ and reach. Dying again on the same spot shares the same grave; whatever no
 longer fits is thrown on the ground beside it, never deleted. A grave is saved
 with the world like any other chest, so it is still there after a reload.
 `src/grave.c` holds the rule and the headless `grave` check covers it.
+
+A full pack never deletes anything. Breaking a block, emptying a broken chest
+or a mob's loot goes to the pack first and whatever will not fit is thrown on
+the ground beside the player, and a ground stack only shrinks by the amount the
+pack actually took — so walking over it twice cannot mint items and a dig with
+no free slot still leaves the ore there to fetch. `drops.c` holds both rules and
+the headless `pickup` check covers them.
 
 ## Saves
 

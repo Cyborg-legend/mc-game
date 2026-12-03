@@ -30,6 +30,13 @@ int texture_apply_pack(unsigned char *rgba, int atlas_width, int atlas_height, i
                        const char *const *tile_names, int tile_name_count, char *source,
                        size_t source_size);
 
+/* Whether a stored (uncompressed) pack entry can be copied whole. A stored
+ * entry holds its payload verbatim, so the two sizes in the archive must agree
+ * and the bytes must lie inside the file; a pack that claims more than it
+ * holds is refused instead of read past its own data. */
+bool bg_texture_stored_entry_fits(size_t archive_size, size_t data_offset,
+                                  size_t compressed_size, size_t uncompressed_size);
+
 /* Pins the pack to one path instead of the automatic search. NULL resumes the
  * automatic search. */
 void texture_pack_select(const char *path);

@@ -4,6 +4,7 @@
 
 #include "texture.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -244,6 +245,24 @@ static size_t make_png(unsigned char *out, unsigned char r, unsigned char g, uns
 
 /* ---------------------------------------------------------------- checks */
 
+/* The stored-entry rule, checked on its own so a pack that lies about its
+ * sizes is refused by arithmetic rather than by reading past its own data. */
+static void check_stored_entry_rule(void) {
+    /* A small archive holding one entry whose data starts at 43. */
+    CHECK(bg_texture_stored_entry_fits(120, 43, 4, 4), "a stored entry that fits is accepted");
+    CHECK(!bg_texture_stored_entry_fits(120, 43, 4, 500000),
+          "an entry claiming more bytes than it stores is refused");
+    CHECK(!bg_texture_stored_entry_fits(120, 43, 6, 4),
+          "an entry whose two sizes disagree is refused");
+    CHECK(!bg_texture_stored_entry_fits(120, 118, 4, 4),
+          "an entry running past the end of the archive is refused");
+    CHECK(!bg_texture_stored_entry_fits(120, 500, 4, 4),
+          "an entry starting past the end of the archive is refused");
+    CHECK(bg_texture_stored_entry_fits(120, 120, 0, 0), "an empty entry at the end is harmless");
+    CHECK(!bg_texture_stored_entry_fits(SIZE_MAX, SIZE_MAX - 2, 10, 10),
+          "a size that would wrap is refused");
+}
+
 static void expect_pixel(const unsigned char *atlas, int atlas_width, int x, int y,
                          unsigned char r, unsigned char g, unsigned char b, const char *what) {
     const unsigned char *p = atlas + ((size_t)y * (size_t)atlas_width + (size_t)x) * 4;
@@ -310,6 +329,29 @@ int main(void) {
     const unsigned char *untouched = atlas + ((size_t)TILE * (size_t)WIDTH + 0) * 4;
     CHECK(untouched[0] == 0 && untouched[1] == 0 && untouched[2] == 0 && untouched[3] == 0,
           "a named tile with no image is left alone");
+
+    check_stored_entry_rule();
+
+    /* The same lie, end to end: an archive whose stored entry claims 500 KB of
+     * payload while its data is four bytes long. Nothing may be applied, and the
+     * atlas must not be read past the file. */
+    const char *bad_path = "check_texturepack_bad.zip";
+    Entry bad;
+    memset(&bad, 0, sizeof(bad));
+    bad.name = "stone.bmp";
+    bad.bytes = bmp;
+    bad.size = 4;
+    bad.plain_size = 500000;
+    bad.method = 0;
+    CHECK(write_zip(bad_path, &bad, 1), "wrote an archive that lies about its sizes");
+    texture_pack_select(bad_path);
+    memset(atlas, 0, sizeof(atlas));
+    const int lied = texture_apply_pack(atlas, WIDTH, HEIGHT, TILE, names, 4, source,
+                                        sizeof(source));
+    CHECK(lied == 0, "a lying stored entry applies nothing");
+    expect_pixel(atlas, WIDTH, TILE + 1, 1, 0, 0, 0, "the atlas is untouched by it");
+    texture_pack_select(NULL);
+    remove(bad_path);
 
     /* Selection is a setting, so clearing it must fall back cleanly. */
     texture_pack_select(NULL);

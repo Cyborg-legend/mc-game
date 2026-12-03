@@ -2141,7 +2141,8 @@ static void respawn(App *app) {
     app->mine_progress = 0.0f;
     /* Anything carried on the cursor goes back in the pack, not into the void. */
     if (app->cursor.count > 0) {
-        inventory_add(app->player.inventory, app->cursor.item, app->cursor.count);
+        bg_pickup_give(app->drops, &app->drop_count, &app->player, app->cursor.item,
+                       app->cursor.count);
         app->cursor.item = BG_AIR;
         app->cursor.count = 0;
         app->cursor.damage = 0;
@@ -5256,7 +5257,8 @@ static void mine_tick(App *app, float dt) {
                 }
                 if (!world_drop_item(app->drops, &app->drop_count, &app->player, slot->item,
                                      slot->count)) {
-                    inventory_add(app->player.inventory, slot->item, slot->count);
+                    bg_pickup_give(app->drops, &app->drop_count, &app->player, slot->item,
+                                   slot->count);
                 }
                 slot->item = BG_AIR;
                 slot->count = 0;
@@ -5269,7 +5271,8 @@ static void mine_tick(App *app, float dt) {
     uint16_t drop_item = BG_AIR;
     int drop_amount = 0;
     if (block_drop(type, &drop_item, &drop_amount)) {
-        inventory_add(app->player.inventory, drop_item, drop_amount);
+        /* A full pack throws the block on the ground instead of eating it. */
+        bg_pickup_give(app->drops, &app->drop_count, &app->player, drop_item, drop_amount);
     }
 
     /* Picks wear with every block they break, and go dull at the last point. */
@@ -5531,13 +5534,13 @@ static void update_playing(App *app, float dt, GLFWwindow *window) {
                     for (int i = 0; i < drop_total; ++i) {
                         if (killed == MOB_CINDER_ALPHA ||
                             killed == MOB_CINDER_SOVEREIGN) {
-                            inventory_add(app->player.inventory, mob_drops_out[i].item,
-                                          mob_drops_out[i].count);
+                            bg_pickup_give(app->drops, &app->drop_count, &app->player,
+                                           mob_drops_out[i].item, mob_drops_out[i].count);
                         } else if (!world_drop_item(app->drops, &app->drop_count, &app->player,
                                                     mob_drops_out[i].item,
                                                     mob_drops_out[i].count)) {
-                            inventory_add(app->player.inventory, mob_drops_out[i].item,
-                                          mob_drops_out[i].count);
+                            bg_pickup_give(app->drops, &app->drop_count, &app->player,
+                                           mob_drops_out[i].item, mob_drops_out[i].count);
                         }
                     }
                     char message[96];

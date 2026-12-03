@@ -804,6 +804,20 @@ static const char *path_basename(const char *path) {
     return slash ? slash + 1 : path;
 }
 
+bool bg_texture_stored_entry_fits(size_t archive_size, size_t data_offset,
+                                  size_t compressed_size, size_t uncompressed_size) {
+    /* A stored entry is copied, not inflated, so a header whose two sizes
+     * disagree is lying about one of them: the copy would either run past the
+     * archive or be short. Either way there is no image to read. */
+    if (compressed_size != uncompressed_size) {
+        return false;
+    }
+    if (data_offset > archive_size) {
+        return false;
+    }
+    return uncompressed_size <= archive_size - data_offset;
+}
+
 static bool equal_ignore_case(const char *a, const char *b) {
     while (*a && *b) {
         char ca = *a++;
@@ -858,6 +872,13 @@ static bool zip_image(const ZipArchive *zip, const char *filename, unsigned char
         unsigned char *plain = NULL;
         size_t plain_size = 0;
         if (entry.method == 0) {
+            /* The payload is copied verbatim, so the declared sizes must agree
+             * with what the archive actually holds. */
+            if (!bg_texture_stored_entry_fits(zip->size, entry.data_offset,
+                                              entry.compressed_size,
+                                              entry.uncompressed_size)) {
+                return false;
+            }
             plain = (unsigned char *)malloc(entry.uncompressed_size);
             if (!plain) {
                 return false;
