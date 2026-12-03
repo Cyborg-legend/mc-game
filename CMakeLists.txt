@@ -260,6 +260,16 @@ if(BUILD_TESTING)
     bfc_check(check_worldhealth)
     add_test(NAME worldhealth COMMAND check_worldhealth)
 
+    add_executable(check_worldrecovery
+        ${BFC_ROOT}/tests/check_worldrecovery.c
+        ${BFC_ROOT}/src/worldscan.c
+        ${BFC_ROOT}/src/loadorder.c
+        ${BFC_ROOT}/src/worldhealth.c
+        ${BFC_ROOT}/src/backup.c
+    )
+    bfc_check(check_worldrecovery)
+    add_test(NAME worldrecovery COMMAND check_worldrecovery)
+
     add_executable(check_gltrace
         ${BFC_ROOT}/tests/check_gltrace.c
         ${BFC_ROOT}/src/gltrace.c

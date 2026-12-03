@@ -122,12 +122,14 @@ int bg_worldscan_add(BgWorldScan *scan, int id, int realm, int backup, bool has_
         if (entry->id != id) {
             continue;
         }
-        if (backup < 0) {
+        /* A file that did not give up a seed did not read, so it names the
+         * world but does not promise anything can be opened from it. */
+        if (has_seed && backup < 0) {
             entry->realms |= 1u << realm;
-            entry->live = true;
-        } else {
+        } else if (has_seed) {
             entry->backups |= 1u << realm;
         }
+        entry->live = entry->realms != 0u;
         if (has_seed) {
             entry->has_seed = true;
             entry->seed = seed;
@@ -142,12 +144,12 @@ int bg_worldscan_add(BgWorldScan *scan, int id, int realm, int backup, bool has_
     }
     BgWorldScanEntry *entry = &scan->entries[scan->count++];
     entry->id = id;
-    if (backup < 0) {
+    if (has_seed && backup < 0) {
         entry->realms = 1u << realm;
-        entry->live = true;
-    } else {
+    } else if (has_seed) {
         entry->backups = 1u << realm;
     }
+    entry->live = entry->realms != 0u;
     entry->has_seed = has_seed;
     entry->seed = has_seed ? seed : 0;
     entry->played = played;

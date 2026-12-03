@@ -90,7 +90,9 @@ save that will not open does not cost the world. When a world has no readable
 save left, the row says `BACKUP ONLY` there instead of a play time (Enter opens
 it from the newest backup), and `SAVES UNREADABLE` when nothing can be opened at
 all. `src/worldhealth.c` decides that wording, and the headless `worldhealth`
-check covers it.
+check covers it. Only files that actually read count, so the row never promises
+a backup that cannot open; the headless `worldrecovery` check follows a
+backup-only world through the load plan and the copy back to its saved row.
 
 The list can be ordered by **recent** (the last world played first, never-played
 ones last), by **name** (A to Z, ignoring case) or by **created** (oldest slot

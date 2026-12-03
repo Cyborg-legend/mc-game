@@ -119,18 +119,19 @@ int main(void) {
     expect(scan.entries[0].realms == 3u, "both realms are remembered");
     expect(scan.entries[0].played == 250, "the newest stamp wins");
 
-    expect(bg_worldscan_add(&scan, 4, 1, 0, false, 0, 90) == 0, "a backup of it merges too");
+    expect(bg_worldscan_add(&scan, 4, 1, 0, true, 1234, 90) == 0, "a backup of it merges too");
     expect(scan.entries[0].backups == 2u, "the realm with a backup is remembered");
     expect(scan.entries[0].live, "a backup does not undo a live save");
     expect(scan.entries[0].played == 250, "an older stamp does not replace it");
 
-    expect(bg_worldscan_add(&scan, 4, 1, 2, false, 0, 300) == 0, "another backup slot merges");
+    expect(bg_worldscan_add(&scan, 4, 1, 2, true, 1234, 300) == 0, "another backup slot merges");
     expect(scan.entries[0].backups == 2u, "the realm stays remembered once");
     expect(scan.entries[0].played == 300, "the newest stamp of any copy wins");
 
-    expect(bg_worldscan_add(&scan, 4, 1, -1, false, 0, 90) == 0, "an older save still merges");
+    expect(bg_worldscan_add(&scan, 4, 1, -1, false, 0, 90) == 0, "an unreadable save still merges");
     expect(scan.entries[0].has_seed && scan.entries[0].seed == 1234,
            "a missing seed does not wipe the known one");
+    expect(scan.entries[0].realms == 3u, "an unreadable save does not add a realm");
 
     /* A world that only has a backup chain is still a world. */
     expect(bg_worldscan_add(&scan, 6, 0, 1, true, 4321, 50) == 1, "a backup-only world is new");
@@ -140,7 +141,7 @@ int main(void) {
     expect(scan.entries[1].has_seed && scan.entries[1].seed == 4321, "a backup gives up the seed");
     expect(bg_worldscan_realm(&scan.entries[1]) == 0, "it reopens in the realm of its backup");
 
-    expect(bg_worldscan_add(&scan, 6, 0, 2, false, 0, 20) == 0, "a second backup slot merges");
+    expect(bg_worldscan_add(&scan, 6, 0, 2, true, 4321, 20) == 0, "a second backup slot merges");
     expect(scan.entries[1].live == false, "the old backup does not make it live");
     expect(scan.entries[1].backups == 1u, "the realm stays remembered once");
     expect(scan.entries[1].played == 50, "an older backup stamp does not replace it");
@@ -151,9 +152,9 @@ int main(void) {
     expect(scan.entries[1].backups == 1u, "the backups are still remembered");
     expect(scan.entries[1].played == 60, "the newest stamp wins");
 
-    expect(bg_worldscan_add(&scan, 2, 2, -1, false, 0, 0) == 1,
+    expect(bg_worldscan_add(&scan, 2, 2, -1, true, 0, 0) == 1,
            "a world with only a later realm is new");
-    expect(scan.entries[2].has_seed == false, "a seed that was never seen stays unknown");
+    expect(scan.entries[2].has_seed && scan.entries[2].seed == 0, "a zero seed still came from a file");
     expect(scan.entries[2].realms == 4u, "the later realm alone is set");
     expect(bg_worldscan_realm(&scan.entries[2]) == 2, "it reopens in the realm it has");
 
@@ -163,7 +164,7 @@ int main(void) {
 
     /* A realm with only a backup is still a better place to reopen than none. */
     expect(bg_worldscan_add(&scan, 11, 1, -1, true, 5, 0) == 1, "a live save in the underworld");
-    expect(bg_worldscan_add(&scan, 11, 2, 0, false, 0, 0) == 0, "a cinderhold backup of it");
+    expect(bg_worldscan_add(&scan, 11, 2, 0, true, 5, 0) == 0, "a cinderhold backup of it");
     expect(bg_worldscan_realm(&scan.entries[3]) == 1, "the live realm wins over a backup realm");
 
     /* Bad slots cannot be recovered into the list. */
@@ -180,6 +181,16 @@ int main(void) {
     expect(scan.count == 4, "rejected saves add nothing");
     expect(bg_worldscan_add(&scan, 4, 0, -1, false, 0, 0) == 0,
            "a rejected realm does not deny a merge of a real one");
+
+    /* A file that will not read still names its world, so it is listed as
+     * unreadable instead of disappearing, but it saves no realm. */
+    expect(bg_worldscan_add(&scan, 16, 1, -1, false, 0, 0) == 1,
+           "a corrupt save still names its world");
+    expect(scan.entries[4].realms == 0u && scan.entries[4].live == false,
+           "a corrupt save leaves no readable realm behind");
+    expect(bg_worldscan_add(&scan, 16, 1, 0, true, 8, 5) == 0, "its backup still merges");
+    expect(scan.entries[4].backups == 2u && scan.entries[4].seed == 8,
+           "a readable backup is what the world has left");
 
     /* Slot order, not directory order. */
     bg_worldscan_init(&scan);

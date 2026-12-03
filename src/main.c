@@ -96,7 +96,7 @@ typedef struct WorldEntry {
     uint64_t seed;
     Dimension dimension; /* realm the player last stood in */
     uint64_t played;     /* Unix stamp of the last opening, 0 for never */
-    BgWorldHealth health; /* save, backups only, or nothing readable */
+    const char *health; /* row warning, empty when the save reads */
 } WorldEntry;
 
 typedef struct App {
@@ -1306,8 +1306,9 @@ static void worlds_read_index_file(App *app, const char *path) {
         entry->id = meta.id;
         snprintf(entry->name, sizeof(entry->name), "%s", meta.name);
         entry->seed = meta.seed;
-        /* Filled in by the rescan below, which sees every file on disk. */
-        entry->health = BG_WORLD_HEALTH_MISSING;
+        /* Filled in by the rescan below, which sees every file on disk; until
+         * then the row warns rather than promise a save. */
+        entry->health = bg_world_health_label(0u, 0u);
         entry->dimension = (meta.dimension >= 0 && meta.dimension < REALM_COUNT)
                                ? (Dimension)meta.dimension
                                : BG_UPPERWORLD;
@@ -1425,15 +1426,18 @@ static void worlds_recover_from_disk(App *app) {
     int from_backups = 0;
     for (int i = 0; i < scan.count && app->world_count < MAX_WORLDS; ++i) {
         const BgWorldScanEntry *found = &scan.entries[i];
-        int listed_at = -1;
+        /* The scan is the one place that sees every file, so it settles how each
+         * row warns: saved, backup only, or nothing readable. */
+        const char *health = bg_world_health_label(found->realms, found->backups);
+        WorldEntry *listed = NULL;
         for (int w = 0; w < app->world_count; ++w) {
             if (app->worlds[w].id == found->id) {
-                listed_at = w;
+                listed = &app->worlds[w];
                 break;
             }
         }
-        if (listed_at >= 0) {
-            app->worlds[listed_at].health = bg_world_health(found->realms, found->backups);
+        if (listed) {
+            listed->health = health;
             continue;
         }
         BgWorldMeta metas[MAX_WORLDS];
@@ -1446,7 +1450,7 @@ static void worlds_recover_from_disk(App *app) {
         entry->seed = found->seed;
         entry->dimension = (Dimension)bg_worldscan_realm(found);
         entry->played = found->played;
-        entry->health = bg_world_health(found->realms, found->backups);
+        entry->health = health;
         snprintf(entry->name, sizeof(entry->name), "%s", base);
         bg_world_unique_name(metas, app->world_count - 1, base, entry->name, sizeof(entry->name));
         ++added;
@@ -1550,7 +1554,7 @@ static void worlds_import_legacy(App *app) {
     entry->seed = 0;
     entry->dimension = BG_UPPERWORLD;
     entry->played = 0;
-    entry->health = BG_WORLD_HEALTH_SAVED;
+    entry->health = BG_WORLD_HEALTH_OK;
     worlds_write_index(app);
 }
 
@@ -1683,7 +1687,7 @@ static void restore_world_backup(App *app, int index) {
                 set_toast(app, "The backup could not be restored.");
                 return;
             }
-            app->worlds[index].health = BG_WORLD_HEALTH_SAVED;
+            app->worlds[index].health = BG_WORLD_HEALTH_OK;
             char message[80];
             snprintf(message, sizeof(message), "Restored %s from a backup.", name);
             set_toast(app, message);
@@ -1763,7 +1767,7 @@ static void world_copy(App *app, int index) {
     entry->dimension = app->worlds[index].dimension;
     entry->played = 0; /* a copy is a new world until it is opened */
     /* Only worlds with a save to copy get here, so the copy is saved. */
-    entry->health = BG_WORLD_HEALTH_SAVED;
+    entry->health = BG_WORLD_HEALTH_OK;
     app->world_count++;
     app->world_choice = app->world_count - 1;
     worlds_write_index(app);
@@ -1932,7 +1936,7 @@ static bool world_import_bundle(App *app, const char *path) {
     entry->seed = seed;
     entry->dimension = (Dimension)dimension;
     entry->played = 0;
-    entry->health = BG_WORLD_HEALTH_SAVED;
+    entry->health = BG_WORLD_HEALTH_OK;
     app->world_choice = app->world_count - 1;
     worlds_write_index(app);
     worlds_apply_sort(app);
@@ -2601,7 +2605,7 @@ static void start_new_world(App *app, GLFWwindow *window) {
     entry->seed = seed;
     entry->dimension = app->create_dimension;
     entry->played = world_now();
-    entry->health = BG_WORLD_HEALTH_SAVED;
+    entry->health = BG_WORLD_HEALTH_OK;
     app->active_world = app->world_count;
     app->world_count++;
     worlds_write_index(app);
@@ -2675,7 +2679,7 @@ static bool load_game(App *app, GLFWwindow *window) {
     }
     /* Whatever generation it came from, the world opened and will be saved from
      * here, so the list no longer has to warn about it. */
-    app->worlds[index].health = BG_WORLD_HEALTH_SAVED;
+    app->worlds[index].health = BG_WORLD_HEALTH_OK;
 
     app->active_world = index;
     app->worlds[index].seed = app->world.seed;
@@ -3094,13 +3098,12 @@ static void render_worlds(App *app) {
         ui_text(&ui, r.x + 68.0f, r.y + 8.0f, 2.0f, app->worlds[i].name,
                 selected ? title : text_color);
 
-        if (app->worlds[i].health != BG_WORLD_HEALTH_SAVED) {
+        if (app->worlds[i].health[0] != '\0') {
             /* A world running on backups, or on nothing readable, says so where
              * the play time would be: that is why it opens older terrain or does
              * not open at all, and the player should not have to guess. */
             const float warn[4] = { 0.98f, 0.78f, 0.42f, 1.0f };
-            ui_text(&ui, r.x + 68.0f, r.y + 26.0f, 1.3f,
-                    bg_world_health_label(app->worlds[i].health), warn);
+            ui_text(&ui, r.x + 68.0f, r.y + 26.0f, 1.3f, app->worlds[i].health, warn);
         } else {
             char ago[32];
             char played_line[64];

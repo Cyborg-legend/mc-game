@@ -13,7 +13,12 @@
  * The backups beside a save count too. A world whose main saves are all gone
  * but whose `<save>.sav.bak` chain survives is still a world: it is listed so
  * the player can press the restore key and put the newest backup back instead
- * of the world quietly disappearing.
+ * of the world quietly disappearing. Only files that read count, because a
+ * world list that promises a backup the loader cannot open is worse than one
+ * that warns the world has nothing left.
+ *
+ * A file that will not read still names its world, so a corrupt save is listed
+ * as unreadable rather than vanishing; it just does not mark a realm saved.
  *
  * This file only works on names, ids and bits: no filesystem, no GL. The
  * headless `worldscan` check covers all of it. */
@@ -23,9 +28,9 @@
 
 typedef struct BgWorldScanEntry {
     int id;
-    uint32_t realms;  /* bit n set when realm n has a live save */
-    uint32_t backups; /* bit n set when realm n has a backup on disk */
-    bool live;        /* at least one realm still has the save itself */
+    uint32_t realms;  /* bit n set when realm n has a readable save */
+    uint32_t backups; /* bit n set when realm n has a readable backup */
+    bool live;        /* at least one realm still has a save that reads */
     bool has_seed;    /* a save of this world gave up its seed */
     uint64_t seed;
     uint64_t played; /* newest stamp seen among the realm saves */
@@ -51,8 +56,9 @@ int bg_worldscan_name(const char *name, int *id, int *realm, int *backup);
 /* Records one save or backup of `id` in `realm`, with `backup` -1 for the save
  * itself or a backup slot. A repeated id merges into the entry already there:
  * realms and the realms with a backup add up, a real seed replaces an unknown
- * one and the newest stamp wins. Returns 1 when the entry is new, 0 when it
- * merged, and -1
+ * one and the newest stamp wins. Only a `has_seed` file marks its realm saved,
+ * so an unreadable one names the world without counting. Returns 1 when the
+ * entry is new, 0 when it merged, and -1
  * when it is not a world slot (id below 1, realm or backup slot out of range) or
  * the scan has no room left for a new id. */
 int bg_worldscan_add(BgWorldScan *scan, int id, int realm, int backup, bool has_seed,

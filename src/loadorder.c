@@ -5,24 +5,17 @@ int bg_loadorder_plan(int listed, int realms, const unsigned *backups, BgLoadCan
     if (!out || max <= 0 || realms <= 0) {
         return 0;
     }
+    /* The listed realm first, then the rest in their own order; a `listed` that
+     * names no realm leaves the natural order intact. */
+    const int first = (listed >= 0 && listed < realms) ? listed : 0;
     int count = 0;
-    /* The listed realm first, then the rest in their own order. The extra pass is
-     * skipped when `listed` names no realm, which leaves every realm in order. */
-    for (int pass = -1; pass < realms; ++pass) {
-        const int realm = pass < 0 ? listed : pass;
-        if (realm < 0 || realm >= realms) {
-            continue;
-        }
-        if (pass >= 0 && realm == listed) {
-            continue;
-        }
+    for (int k = 0; k < realms && count < max; ++k) {
+        const int realm = k == 0 ? first : (k <= first ? k - 1 : k);
         /* The save itself is always offered; a missing file costs one failed
          * open and lets the loader say so. */
-        if (count < max) {
-            out[count].realm = realm;
-            out[count].backup = -1;
-            ++count;
-        }
+        out[count].realm = realm;
+        out[count].backup = -1;
+        ++count;
         for (int slot = 0; slot < BG_BACKUP_SLOTS && count < max; ++slot) {
             if (!backups || !(backups[realm] & (1u << slot))) {
                 continue;
