@@ -270,6 +270,13 @@ if(BUILD_TESTING)
     bfc_check(check_worldrecovery)
     add_test(NAME worldrecovery COMMAND check_worldrecovery)
 
+    add_executable(check_savestatus
+        ${BFC_ROOT}/tests/check_savestatus.c
+        ${BFC_ROOT}/src/savestatus.c
+    )
+    bfc_check(check_savestatus)
+    add_test(NAME savestatus COMMAND check_savestatus)
+
     add_executable(check_gltrace
         ${BFC_ROOT}/tests/check_gltrace.c
         ${BFC_ROOT}/src/gltrace.c

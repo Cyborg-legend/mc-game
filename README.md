@@ -430,6 +430,13 @@ Worlds live in `worlds/` next to the executable:
   not load, and `B` on the world list restores a backup on demand.
   `src/backup.c` holds the naming and the rotation plan, and the headless
   `backup` check covers it.
+- A save the disk refuses is never silent. The first refused write of a run
+  warns, the game keeps trying on the next autosave, focus change or gate, and
+  the save that finally works says so; in between, repeated failures stay quiet
+  instead of repeating the warning. The world list is not rewritten from a write
+  that failed, so it keeps describing the files the disk really holds rather
+  than a realm the save never reached. `src/savestatus.c` holds that latch and
+  the headless `savestatus` check covers it.
 - Every save layout the game has shipped is pinned by the headless `saveformat`
   check: it writes one file per version by hand (v1 block ids through v5 hunger)
   and loads each with the real loader, so a change to the format cannot leave an

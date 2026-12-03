@@ -27,6 +27,7 @@
 #include "worldscan.h"
 #include "worldhealth.h"
 #include "loadorder.h"
+#include "savestatus.h"
 #include "gltrace.h"
 #include "chunkworker.h"
 #include "texture.h"
@@ -207,6 +208,9 @@ typedef struct App {
      * frames that actually happened. */
     BgGovernor governor;
     float autosave_timer;
+    /* Whether the last write of this world worked, so a refused disk is
+     * reported once and a recovery is mentioned instead of both every save. */
+    BgSaveStatus save_status;
     /* Counts down while the death card is up; the world is frozen until it
      * reaches zero and the player comes back. */
     float death_timer;
@@ -246,7 +250,7 @@ static App g_app;
 static void stream_around_player(App *app);
 static void stream_drain(App *app);
 static void quest_objective(const App *app, char *out, size_t size);
-static void save_active_world(App *app);
+static bool save_active_world(App *app);
 static void set_cursor_captured(GLFWwindow *window, bool captured);
 static void ensure_world_dir(void);
 static void set_toast(App *app, const char *text);
@@ -1566,19 +1570,44 @@ static int active_world_id(const App *app) {
 }
 
 /* Writes the realm the player is standing in; the other realm keeps whatever
- * its own file last saw. */
-static void save_active_world(App *app) {
+ * its own file last saw. Returns false when the disk refused the write.
+ *
+ * A refused save is not fatal: the previous generation is still on disk and
+ * the next autosave, focus change or gate tries again. What it must not do is
+ * pass silently, so the first refusal of a run is toasted and so is the save
+ * that works again. The world list is left describing the files the disk
+ * actually holds, rather than the realm and seed the write failed to reach. */
+static bool save_active_world(App *app) {
     if (app->active_world < 0 || app->active_world >= app->world_count) {
-        return;
+        return true; /* No world open: nothing was lost. */
     }
-    char path[96];
-    world_realm_path(app->worlds[app->active_world].id, app->world.dimension, path,
-                     sizeof(path));
-    save_world(path, &app->world, &app->player);
     WorldEntry *entry = &app->worlds[app->active_world];
+    char path[96];
+    world_realm_path(entry->id, app->world.dimension, path, sizeof(path));
+    const bool saved = save_world(path, &app->world, &app->player);
+
+    char message[96];
+    switch (bg_savestatus_record(&app->save_status, saved)) {
+    case BG_SAVE_NOTE_FAILED:
+        snprintf(message, sizeof(message),
+                 "Could not save %s. Your last save is still on disk.", entry->name);
+        set_toast(app, message);
+        break;
+    case BG_SAVE_NOTE_RECOVERED:
+        snprintf(message, sizeof(message), "%s is saving again.", entry->name);
+        set_toast(app, message);
+        break;
+    case BG_SAVE_NOTE_NONE:
+        break;
+    }
+    if (!saved) {
+        return false;
+    }
+
     entry->seed = app->world.seed;
     entry->dimension = app->world.dimension;
     worlds_write_index(app);
+    return true;
 }
 
 /* Erases a world from the list and deletes both of its realm saves. */
@@ -2035,6 +2064,9 @@ static void reset_transient(App *app) {
     app->mine_hint_timer = 0.0f;
     app->toast_timer = 0.0f;
     app->toast[0] = '\0';
+    /* A disk that refused the last world gets to be reported again rather than
+     * stay quiet from a visit that is over. */
+    bg_savestatus_reset(&app->save_status);
 }
 
 /* Stands the player just outside a rift's opening, facing the frame. */
@@ -5621,8 +5653,11 @@ static void update_playing(App *app, float dt, GLFWwindow *window) {
     app->autosave_timer += dt;
     if (app->autosave_timer >= AUTOSAVE_SECONDS) {
         app->autosave_timer = 0.0f;
-        save_active_world(app);
-        set_toast(app, "Autosaved.");
+        /* Only a write that landed may be called an autosave, and only when no
+         * newer message (a refusal, or the save that worked again) is up. */
+        if (save_active_world(app) && app->toast_timer <= 0.0f) {
+            set_toast(app, "Autosaved.");
+        }
     }
 
     pump_remesh(app);
